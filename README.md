@@ -8,14 +8,14 @@ Design and scoring methodology: [docs/DESIGN.md](docs/DESIGN.md). Agent evaluati
 
 ```bash
 npm install
-cp .env.example .env.local   # then fill in the values
+cp .env.example .env.local   # then set ANTHROPIC_API_KEY and ACCESS_CODE (both required)
 npm run dev                  # http://localhost:3000
 ```
 
 | Variable | Purpose |
 |---|---|
-| `ANTHROPIC_API_KEY` | Claude API key |
-| `ACCESS_CODE` | Code the page asks for; `/?code=...` enters it once and removes it from the address bar |
+| `ANTHROPIC_API_KEY` | **Required.** Claude API key |
+| `ACCESS_CODE` | **Required.** Any code you choose (for example `demo`): the page asks for it and the API answers 401 without it. `/?code=...` enters it once and removes it from the address bar |
 | `ANTHROPIC_MODEL` | Optional, defaults to `claude-opus-5-5` |
 | `OPENAI_API_KEY` | Optional: turns on the live voice conversation and the OpenAI read-aloud voice |
 

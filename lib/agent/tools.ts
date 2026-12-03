@@ -40,7 +40,7 @@ async function resolve(codes: string[]) {
     const sum = (f: "total_departures" | "total_passengers" | "total_seats") => months.reduce((s, r) => s + (+r[f] || 0), 0);
     origins.add(live[k].origin);
     if (months[0].reporting_month > latestMonth) latestMonth = months[0].reporting_month;
-    return { ...a, passengers12m: sum("total_passengers"), departures12m: sum("total_departures"), loadFactor: sum("total_passengers") / sum("total_seats") };
+    return { ...a, passengers12m: sum("total_passengers"), departures12m: sum("total_departures"), loadFactor: sum("total_seats") ? sum("total_passengers") / sum("total_seats") : a.loadFactor };
   });
   return {
     airports: rows,
@@ -212,7 +212,7 @@ const scoreTool = {
         "Score: weighted mean of demand (traffic, growth since 2019), saturation (gate use at large and medium hubs, load factor elsewhere, and passengers turned away) and low risk (no dominant carrier, uncongested airfield). Between a gate count 10% too low and 10% too high, a hub's score moves by about 3 points, 7 at most. Each indicator is a percentile among US airports of the same hub size, except traffic and passengers turned away, ranked nationwide so that a large upside counts for more.",
         "Airfield delays (taxi-out, air-traffic delay) lower the score: they mean runways or airspace bind before the terminal does.",
         "Indicators listed under 'missing' were left out of the score, not guessed.",
-        `Unmet demand is an order of magnitude from route load factors (spill model, demand variability ${THRESHOLDS.spillK[0]} to ${THRESHOLDS.spillK[1]}) on monthly averages; revenue uses about $${THRESHOLDS.revenuePerPassengerUsd[0]}-${THRESHOLDS.revenuePerPassengerUsd[1]} per passenger of volume-driven airport revenue.`,
+        `Unmet demand is an order of magnitude from route load factors (spill model, demand variability ${THRESHOLDS.spillK[0]} to ${THRESHOLDS.spillK[1]}) on 12-month route averages, which smooth out seasonal and peak-hour spikes; revenue uses about $${THRESHOLDS.revenuePerPassengerUsd[0]}-${THRESHOLDS.revenuePerPassengerUsd[1]} per passenger of volume-driven airport revenue.`,
         "Unmet flights are the same estimate converted at each route's average passengers per flight. They are an equivalent, not a forecast: airlines can also meet the demand with larger aircraft, and at slot- or runway-limited airports those flights cannot be added at all.",
         "Not modelled: construction cost, airline lease terms, fares, catchment demographics. This is a screen, not a valuation.",
       ],

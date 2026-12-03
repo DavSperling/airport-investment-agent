@@ -39,7 +39,10 @@ export async function runAgent(history: Anthropic.MessageParam[], emit: (e: Agen
 
     messages.push({ role: "assistant", content: message.content });
     let questions: Question[] | null = null;
+    // ask_user must come alone. If the model combines it with other tools anyway, those are not run: no result card before the user has answered.
+    const asking = toolUses.some((t) => t.name === ASK_USER.name);
     const results: Anthropic.ToolResultBlockParam[] = await Promise.all(toolUses.map(async (t) => {
+      if (asking && t.name !== ASK_USER.name) return { type: "tool_result" as const, tool_use_id: t.id, content: "Not run: ask_user must be called alone.", is_error: true };
       emit({ type: "tool_call", name: t.name, input: t.input });
       try {
         if (t.name === ASK_USER.name) {

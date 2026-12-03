@@ -19,7 +19,8 @@ export async function POST(req: Request) {
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
-      const emit = (e: AgentEvent) => controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
+      // After Stop or a dropped connection the stream is closed and a write would throw: there is no one left to tell.
+      const emit = (e: AgentEvent) => { try { controller.enqueue(encoder.encode(JSON.stringify(e) + "\n")); } catch {} };
       try {
         await runAgent(messages, emit, req.signal);
       } catch (e) {
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
           emit({ type: "done" });
         }
       }
-      controller.close();
+      try { controller.close(); } catch {}
     },
   });
   return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" } });

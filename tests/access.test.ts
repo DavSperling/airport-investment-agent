@@ -13,3 +13,8 @@ test("fails closed when no code is configured", () => {
   expect(checkAccess(req(""), "")).toBe(false);
   expect(checkAccess(req("anything"), undefined)).toBe(false);
 });
+test("a code with accents of the same length is refused, not an error", () => {
+  // Headers cannot carry such characters through fetch, but a proxy or a test client can hand them over.
+  const odd = { headers: { get: () => "s\u00e9cret" } } as unknown as Request;
+  expect(checkAccess(odd, "secret")).toBe(false);
+});
