@@ -19,7 +19,8 @@ const TOOLS = [{
 /** Hands the browser a short-lived key for one voice session, so the real OpenAI key never leaves the server. */
 export async function POST(req: Request) {
   if (!checkAccess(req)) return Response.json({ error: "Invalid or missing access code" }, { status: 401 });
-  const key = process.env.OPENAI_API_KEY;
+  // Without a server key, the visitor can paste their own in the browser: it is used for this call and never stored here.
+  const key = process.env.OPENAI_API_KEY || req.headers.get("x-openai-key");
   if (!key) return Response.json({ error: "Voice conversation is not configured on this server." }, { status: 503 });
 
   const res = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
@@ -36,6 +37,7 @@ export async function POST(req: Request) {
     }),
   }).catch(() => null);
   const secret = res?.ok ? ((await res.json().catch(() => null)) as { value?: string } | null)?.value : undefined;
+  if (res?.status === 401) return Response.json({ error: "OpenAI refused this API key. Click Talk to paste another one." }, { status: 400 });
   if (!secret) {
     console.error("Realtime client secret failed", res?.status, res && !res.ok ? await res.text().catch(() => "") : "");
     return Response.json({ error: "The voice service is unavailable right now." }, { status: 502 });

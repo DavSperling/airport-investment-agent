@@ -11,6 +11,13 @@ test("voice key route: access code, missing key, then a short-lived secret and n
   expect((await POST(req("wrong!"))).status).toBe(401);
   expect((await POST(req())).status).toBe(503);
 
+  // A key pasted in the browser is used when the server has none; a key OpenAI refuses is reported as such.
+  const refused = vi.fn(async () => new Response("no", { status: 401 }));
+  vi.stubGlobal("fetch", refused);
+  const pasted = new Request("http://x/api/voice", { method: "POST", headers: { "x-access-code": "secret", "x-openai-key": "sk-pasted" } });
+  expect((await POST(pasted)).status).toBe(400);
+  expect((refused.mock.calls[0] as unknown as [string, { headers: { Authorization: string } }])[1].headers.Authorization).toBe("Bearer sk-pasted");
+
   vi.stubEnv("OPENAI_API_KEY", "sk-real");
   const upstream = vi.fn(async () => Response.json({ value: "ek_short" }));
   vi.stubGlobal("fetch", upstream);

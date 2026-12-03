@@ -10,6 +10,8 @@ export function forVoice(m: ChatMessage | undefined): string {
   return m.text || "The analyst put tables on the user's screen but wrote no answer.";
 }
 
+const KEY = "openai-key";
+
 /**
  * A live voice conversation over WebRTC with OpenAI's realtime model. The model listens and speaks on its own
  * (it stops when the user talks over it); each airport question comes here as a tool call and goes to `ask`.
@@ -36,7 +38,16 @@ export function useVoice(accessCode: string, ask: (question: string) => Promise<
     setError("");
     setState("connecting");
     try {
-      const res = await fetch("/api/voice", { method: "POST", headers: { "x-access-code": accessCode } });
+      const mint = () => fetch("/api/voice", { method: "POST", headers: { "x-access-code": accessCode, "x-openai-key": sessionStorage.getItem(KEY) ?? "" } });
+      let res = await mint();
+      // shortcut: a native prompt shows the key as it is pasted; replace it with a password field if this ships beyond local testing.
+      if (res.status === 503) {
+        const pasted = window.prompt("No OpenAI key is set on the server. Paste yours to try voice: it stays in this browser tab.")?.trim();
+        if (!pasted) { setState("off"); return; }
+        sessionStorage.setItem(KEY, pasted);
+        res = await mint();
+      }
+      if (res.status === 400) sessionStorage.removeItem(KEY); // refused key: ask again next time
       if (res.status === 401) { setState("off"); onUnauthorized(); return; }
       const body = (await res.json().catch(() => null)) as { secret?: string; error?: string } | null;
       if (!res.ok || !body?.secret) throw new Error(body?.error ?? "The voice service is unavailable right now.");
