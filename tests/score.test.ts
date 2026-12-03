@@ -49,6 +49,20 @@ test("at a hub with a gate count, gate use decides saturation instead of load fa
   expect(tierOf(m({ hub: "small", gates: 150, loadFactor: 0.85, growthVs2019: 0.1 }), dist)).toBe("candidate");
   expect(tierOf(m({ gates: null, loadFactor: 0.85, growthVs2019: 0.1 }), dist)).toBe("candidate");
 });
+test("the gate rule takes the busier half of the hubs, and a legal cap on gates blocks", () => {
+  const four = { ...dist, large: { ...pop, paxPerGate: [100_000, 200_000, 300_000, 400_000] } };
+  const at = (perGate: number) => tierOf(m({ gates: 1.5e7 / perGate, growthVs2019: 0.1 }), four);
+  expect(at(200_000)).toBe("no_need"); // exactly half of the hubs board as much or less: not the busier half
+  expect(at(300_000)).toBe("candidate");
+  expect(tierOf(m({ gates: 20, growthVs2019: 0.1, constraints: [{ type: "gate_cap", note: "", source: "" }] }), dist)).toBe("blocked");
+});
+test("at a hub with a gate count, the saturation score reads the gates, not the planes", () => {
+  const busy = scoreAirport(m({ gates: 60 }), dist), quiet = scoreAirport(m({ gates: 150 }), dist);
+  expect(busy.subScores.saturation).toBeGreaterThan(quiet.subScores.saturation!);
+  expect(scoreAirport(m({ gates: 60, loadFactor: 0.9 }), dist).score).toBe(busy.score); // load factor no longer moves it
+  expect(busy.missing).toEqual([]);
+  expect(scoreAirport(m({ hub: "small", gates: 60 }), dist).score).toBe(scoreAirport(m({ hub: "small" }), dist).score); // small airports: unchanged
+});
 test("score is monotonic in load factor and bounded", () => {
   expect(scoreAirport(m({ loadFactor: 0.88 }), dist).score).toBeGreaterThan(scoreAirport(m({ loadFactor: 0.8 }), dist).score);
   const s = scoreAirport(m(), dist, { demand: 1, saturation: 0, risk: 0 }).score;
@@ -64,7 +78,7 @@ test("passengers turned away raise the score; a congested airfield lowers it", (
 });
 test("a missing delay measure is reported, not guessed", () => {
   const r = scoreAirport(m({ taxiOutMin: null }), dist);
-  expect(r.missing).toEqual(["taxiOutMin"]);
+  expect(r.missing).toEqual(["paxPerGate", "taxiOutMin"]); // the test airport is a large hub with no gate count
   expect(r.subScores.risk).not.toBeNull();
 });
 test("unmet demand is a range, ignores cargo, and rises with load factor", () => {

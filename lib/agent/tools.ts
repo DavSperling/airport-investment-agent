@@ -13,7 +13,7 @@ const SOURCES = {
   delays: "BTS Airline On-Time Performance, reporting carriers (transtats.bts.gov)",
   facilities: "BTS NTAD Aviation Facilities (state, acreage)",
   manual: "Hand-entered regulatory constraints, each with its own source link",
-  gates: "Gate counts: OpenStreetMap, queried through the QLever SPARQL API (© OpenStreetMap contributors, ODbL)",
+  gates: "Gate counts: OpenStreetMap, queried through the QLever SPARQL API (© OpenStreetMap contributors, ODbL, openstreetmap.org/copyright)",
 };
 
 const code = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3}$/, "Use the 3-letter airport code, e.g. SFO");
@@ -51,27 +51,33 @@ async function resolve(codes: string[]) {
 
 const TIER_LABEL: Record<Tier, string> = {
   candidate: "Candidate: growing, showing saturation, no hard limit",
-  airfield_or_slots: "Constrained by airfield or slots: more flights are not possible; growth comes from larger aircraft and commercial revenue",
+  airfield_or_slots: "Constrained by airfield or slots: flights are capped; growth comes from larger aircraft and commercial revenue",
   no_need: "No clear need: traffic is not growing or capacity is available",
-  blocked: "Blocked: a legal cap on passengers means a new terminal cannot add traffic",
+  blocked: "Blocked: a legal cap on passengers or on gates means a new terminal cannot add traffic",
 };
 /** One plain sentence saying why an airport landed in its tier. Built from the same facts the tier rule uses. */
 function tierReason(a: AirportMetrics, tier: Tier): string {
   const full = `${Math.round(a.loadFactor * 100)}%`;
-  const since2019 = a.growthVs2019 === null ? "no 2019 baseline" : `${a.growthVs2019 >= 0 ? "+" : ""}${Math.round(a.growthVs2019 * 100)}% since 2019`;
+  const signed = (x: number, digits = 0) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(digits)}%`;
+  const since2019 = a.growthVs2019 === null ? "no 2019 baseline" : `${signed(a.growthVs2019)} since 2019`;
+  // The rule accepts growth since 2019 or over 12 months: quote the one that made the airport count as growing.
+  const growth = (a.growthVs2019 ?? 0) > 0 ? since2019 : `${signed(a.growth12m ?? 0, 1)} over 12 months`;
   const note = (...types: string[]) => a.constraints.find((c) => types.includes(c.type))?.note ?? "";
   // The same measure the tier rule used: gate use where gates are counted, how full the planes are elsewhere.
-  const perGate = indicatorValue(a, "paxPerGate");
-  const byGates = saturationSign(a, distributions).basis === "gates" && perGate !== null;
+  const perGate = indicatorValue(a, "paxPerGate"), p = indicatorPercentile(a, "paxPerGate", distributions);
+  const byGates = perGate !== null && p !== null;
   const gateUse = byGates ? `each of its ${a.gates} gates boards about ${Math.round(perGate / 1000)},000 passengers a year` : "";
+  // OpenStreetMap counts are usually within 10% of the published figure, sometimes 25% off: say so when that could change the tier.
+  const peers = distributions[a.hub].paxPerGate ?? [], cutOff = peers[Math.floor(peers.length / 2)]; // the lowest gate use that passes the rule
+  const close = byGates && cutOff && Math.abs(perGate / cutOff - 1) <= 0.15 ? " This is within 15% of the cut-off: an error in the gate count could change it." : "";
   switch (tier) {
-    case "blocked": return `${note("passenger_cap")} A new terminal cannot add passengers.`;
-    case "airfield_or_slots": return `${note("slots", "runway")} More flights are not possible: growth would come from larger aircraft and commercial revenue.`;
+    case "blocked": return a.constraints.some((c) => c.type === "gate_cap") ? `${note("gate_cap")} New gates cannot be added.` : `${note("passenger_cap")} A new terminal cannot add passengers.`;
+    case "airfield_or_slots": return `${note("slots", "runway")} While this limit applies, growth comes from larger aircraft and commercial revenue, not from more flights.`;
     case "candidate": return byGates
-      ? `Traffic is growing (${since2019}), ${gateUse}, above the median ${a.hub} hub, and no legal, slot or runway limit is recorded.`
-      : `Traffic is growing (${since2019}), planes are ${full} full, and no legal, slot or runway limit is recorded.`;
+      ? `Traffic is growing (${growth}), ${gateUse}, more than at most ${a.hub} hubs, and no legal, slot or runway limit is recorded.${close}`
+      : `Traffic is growing (${growth}), planes are ${full} full, and no legal, slot or runway limit is recorded.`;
     case "no_need": return (a.growth12m ?? 0) > 0 || (a.growthVs2019 ?? 0) > 0
-      ? byGates ? `No sign of saturation: ${gateUse}, below the median ${a.hub} hub.` : `No sign of saturation: planes are ${full} full, under the ${THRESHOLDS.loadFactor * 100}% mark.`
+      ? byGates ? `Its gates still have room: ${gateUse}, no more than at most ${a.hub} hubs.${close}` : `No sign of saturation: planes are ${full} full, under the ${THRESHOLDS.loadFactor * 100}% mark.`
       : `Traffic is not growing (${since2019}).`;
   }
 }
@@ -128,10 +134,10 @@ const metricsTool = {
         "Percentiles compare each airport with all US airports of the same hub size, not with the other airports in this answer.",
         `Congestion is "high" when at least two of the three delay measures are in the top quarter of the peer group, "moderate" for one. This rule is a convention, not a published standard.`,
         "Delays cover domestic flights of US reporting carriers only; international and cargo flights are not in the on-time data.",
-        "Gates are those mapped in OpenStreetMap inside the airport boundary. On a sample of 16 airports the count was within 10% of the published figure for 13; it can include remote stands or miss recent ones.",
+        "Gates are those mapped in OpenStreetMap inside the airport boundary, used for large and medium hubs only. The count is usually within 10% of the airport's published figure; the largest gaps found were about 25% (a closed concourse still mapped, remote stands counted, recent gates not yet mapped).",
         "Land area is the whole airport property, runways included, so passengers per acre is a coarse signal. Its percentile is measured against the large and medium hubs, whatever the airport's own size.",
       ],
-      data_as_of: `traffic ${trafficAsOf}; delays ${meta.delays_window}`,
+      data_as_of: `traffic ${trafficAsOf}; delays ${meta.delays_window}; gates as mapped on ${meta.gates_as_of}`,
       sources: [SOURCES.traffic, SOURCES.delays, SOURCES.facilities, SOURCES.gates, SOURCES.manual],
     };
   },
@@ -180,8 +186,8 @@ const weights = z.object({ demand: z.number().min(0).max(10), saturation: z.numb
 
 const scoreTool = {
   name: "score_airports",
-  description: "Apply the deterministic investment screen to up to 25 airports (traffic read live from the BTS API): a tier (candidate, constrained by airfield or slots, no clear need, blocked by a legal passenger cap), a 0-100 score, the score under two alternative weightings, an order-of-magnitude range of unmet demand (in passengers a year and as equivalent flights a year and a day), and a land-pressure alert. An airport's tier and score do not depend on which other airports are in the list. Use it for any ranking or 'is X a good candidate' question.",
-  schema: z.object({ codes: z.array(code).min(1).max(25), weights: weights.optional().describe("Relative weights of demand, saturation and low carrier-concentration risk. Default: equal.") }),
+  description: "Apply the deterministic investment screen to up to 25 airports (traffic read live from the BTS API): a tier (candidate, constrained by airfield or slots, no clear need, blocked by a legal cap on passengers or on gates), a 0-100 score, the score under two alternative weightings, an order-of-magnitude range of unmet demand (in passengers a year and as equivalent flights a year and a day), and a land-pressure alert. Each row carries 'saturation': whether the airport passes the saturation sign and on which measure (gates or load_factor); quote that verdict rather than judging the figures yourself. An airport's tier and score do not depend on which other airports are in the list. Use it for any ranking or 'is X a good candidate' question.",
+  schema: z.object({ codes: z.array(code).min(1).max(25), weights: weights.optional().describe("Relative weights of demand, saturation and low risk (no dominant carrier, uncongested airfield). Default: equal.") }),
   async run(i: { codes: string[]; weights?: z.infer<typeof weights> }): Promise<ToolResult> {
     const w = i.weights ?? DEFAULT_WEIGHTS;
     const { airports, sourceNote, trafficAsOf } = await resolve([...new Set(i.codes)]);
@@ -193,23 +199,24 @@ const scoreTool = {
         congestion: congestionLevel(a, distributions), landAlert: landAlert(a, distributions),
         unmetDemand: unmetDemand(getRoutes(a.code)), constraints: a.constraints,
         passengers12m: a.passengers12m, growthVs2019: a.growthVs2019, loadFactor: a.loadFactor, gates: a.gates, passengersPerGate: indicatorValue(a, "paxPerGate"),
+        saturation: saturationSign(a, distributions), // the rule's own verdict, so that the model reads it instead of judging the figures
       };
     }).sort((x, y) => TIER_ORDER.indexOf(x.tier) - TIER_ORDER.indexOf(y.tier) || y.score - x.score);
     return {
       kind: "ranking", data: { weights: w, rows },
       assumptions: [
-        "Tiers come first and are not averaged away: a legal passenger cap makes an airport 'blocked' whatever its score.",
+        "Tiers come first and are not averaged away: a legal cap on passengers or on gates makes an airport 'blocked' whatever its score.",
         "Legal, slot and runway limits are entered by hand for a few airports, each with its source. An airport with none recorded may still have one.",
         sourceNote,
-        `Saturation sign for large and medium hubs: passengers boarded per gate at or above the median of hubs of the same size (gate counts from OpenStreetMap). For smaller airports, where too few gates are mapped, and for a hub with no count: load factor of at least ${THRESHOLDS.loadFactor * 100}%. Both thresholds are conventions of this tool, not published standards.`,
-        "Score: weighted mean of demand (traffic, growth since 2019), saturation (load factor, passengers turned away) and low risk (no dominant carrier, uncongested airfield). Each indicator is a percentile among US airports of the same hub size, except traffic and passengers turned away, ranked nationwide so that a large upside counts for more.",
+        `Saturation sign for large and medium hubs: each gate boards more passengers a year than at half of the hubs of the same size (gate counts from OpenStreetMap). For smaller airports, where the mapped counts are too incomplete to compare, and for a hub with no count: load factor of at least ${THRESHOLDS.loadFactor * 100}%. Both thresholds are conventions of this tool, not published standards.`,
+        "Score: weighted mean of demand (traffic, growth since 2019), saturation (gate use at large and medium hubs, load factor elsewhere, and passengers turned away) and low risk (no dominant carrier, uncongested airfield). Between a gate count 10% too low and 10% too high, a hub's score moves by about 3 points, 7 at most. Each indicator is a percentile among US airports of the same hub size, except traffic and passengers turned away, ranked nationwide so that a large upside counts for more.",
         "Airfield delays (taxi-out, air-traffic delay) lower the score: they mean runways or airspace bind before the terminal does.",
         "Indicators listed under 'missing' were left out of the score, not guessed.",
         `Unmet demand is an order of magnitude from route load factors (spill model, demand variability ${THRESHOLDS.spillK[0]} to ${THRESHOLDS.spillK[1]}) on monthly averages; revenue uses about $${THRESHOLDS.revenuePerPassengerUsd[0]}-${THRESHOLDS.revenuePerPassengerUsd[1]} per passenger of volume-driven airport revenue.`,
         "Unmet flights are the same estimate converted at each route's average passengers per flight. They are an equivalent, not a forecast: airlines can also meet the demand with larger aircraft, and at slot- or runway-limited airports those flights cannot be added at all.",
         "Not modelled: construction cost, airline lease terms, fares, catchment demographics. This is a screen, not a valuation.",
       ],
-      data_as_of: `traffic ${trafficAsOf}; routes ${meta.routes_window}; delays ${meta.delays_window}`,
+      data_as_of: `traffic ${trafficAsOf}; routes ${meta.routes_window}; delays ${meta.delays_window}; gates as mapped on ${meta.gates_as_of}`,
       sources: [SOURCES.traffic, SOURCES.routes, SOURCES.delays, SOURCES.facilities, SOURCES.gates, SOURCES.manual],
     };
   },
@@ -219,7 +226,7 @@ const TIER_CAVEAT: Record<Tier, string> = {
   candidate: "The screen rates this airport a candidate, so the assumption that growth needs new gates is reasonable here.",
   no_need: "The screen sees no clear need at this airport: existing gates may absorb the growth, so read this result as a ceiling.",
   airfield_or_slots: "Flights are capped at this airport: these passengers can only come from larger aircraft on existing flights, so read this result as a ceiling.",
-  blocked: "A legal cap on passengers applies: no passenger can be added, so the project cannot pay back on traffic.",
+  blocked: "A legal cap applies (see the reason above): the project cannot add passengers, so it cannot pay back on traffic.",
 };
 
 const paybackTool = {
@@ -254,7 +261,7 @@ const paybackTool = {
       kind: "payback",
       data: {
         code: a.code, name: a.name, tier, reason: tierReason(a, tier), caveat: TIER_CAVEAT[tier],
-        inputs, assumed, capacityPerGate, gates: a.gates, horizonYears: HORIZON_YEARS,
+        inputs, assumed, capacityPerGate, gates: a.gates, saturation: saturationSign(a, distributions), horizonYears: HORIZON_YEARS,
         enplanementsNow: a.passengers12m, unmetNow: unmet.passengers, ...result,
       },
       assumptions: [
@@ -263,7 +270,7 @@ const paybackTool = {
         "Passengers gained in a year are those turned away today plus the growth in demand since, up to what the new gates can board. This assumes the existing terminal is full, so that all growth needs the new gates.",
         capacityPerGate > THRESHOLDS.enplanementsPerGate
           ? `A new gate is assumed to board ${capacityPerGate.toLocaleString("en-US")} passengers a year: what each of this airport's ${a.gates} gates boards today (gate count from OpenStreetMap).`
-          : `A new gate is assumed to board ${capacityPerGate.toLocaleString("en-US")} passengers a year, a planning-guide figure used when the airport's own gates board fewer or are not counted.`,
+          : `A new gate is assumed to board ${capacityPerGate.toLocaleString("en-US")} passengers a year, a planning-guide figure used for smaller airports and wherever the airport's own gates board fewer.`,
         assumed.length
           ? `Typical values were used for: ${assumed.join(", ")}. They are indicative, not quotes: cost per gate from public project announcements (about $20M to $130M), about $20 of volume-driven airport revenue per passenger, growth from FAA forecasts for large hubs.`
           : "Every input was given by the user; no typical value was used.",

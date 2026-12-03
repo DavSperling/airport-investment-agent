@@ -14,7 +14,7 @@ const airports: AirportMetrics[] = (airportsJson as Omit<AirportMetrics, "unmetP
 });
 const byCode = new Map(airports.map((a) => [a.code, a]));
 
-export const meta = metaJson as { traffic_window: string; routes_window: string; delays_window: string; generated_at: string; airports: number };
+export const meta = metaJson as { traffic_window: string; routes_window: string; delays_window: string; gates_as_of: string; generated_at: string; airports: number };
 
 // Traffic and unmet passengers are ranked nationwide, not within the hub size: an investor's upside is an absolute
 // number of passengers, and a peer ranking would let a small airport outscore one with fifty times its traffic.

@@ -157,7 +157,7 @@ function RouteBreakdown({ result, open }: { result: ToolResult; open: boolean })
 }
 
 // ---------- ranking ----------
-type RankRow = { code: string; name: string; state: string; hub: string; tier: Tier; reason: string; score: number;
+type RankRow = { code: string; name: string; state: string; hub: string; tier: Tier; reason: string; score: number; subScores: Record<keyof Weights, number | null>;
   altScores: { demandHeavy: number; saturationHeavy: number }; missing: string[]; landAlert: boolean;
   unmetDemand: { passengers: [number, number]; revenueUsd: [number, number]; flightsPerDay?: [number, number] }; constraints: Constraint[] };
 type Ranking = { weights: Weights; rows: RankRow[] };
@@ -192,7 +192,7 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
 
   return (
     <Shell icon={Compass} open={open} title="Where to look first" description={`${data.rows.length} airport${data.rows.length === 1 ? "" : "s"} screened`} result={result}
-      howToRead="The label says whether a new terminal could add passengers at all, and the sentence under it says why. The bar is a 0-100 score of how strong demand and crowding are. Only airports labelled “Worth a closer look” are real candidates, whatever the score.">
+      howToRead="The label says whether a new terminal could add passengers at all, and the sentence under it says why. The bar is a 0-100 score. The line under it gives its parts, each from 0 to 100, higher is better: demand, passenger pressure, low risk. Passenger pressure also counts passengers turned away, ranked among all US airports, so a large hub never reads low. Only airports labelled “Worth a closer look” are real candidates, whatever the score.">
       <ol className="divide-y">
         {shown.map((r) => (
           // `layout` slides a row to its new place when the weights reorder the ranking.
@@ -207,6 +207,9 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
               <Bar value={r.score} label={`Score ${r.score.toFixed(0)} out of 100`} />
               <span className="w-16 text-right text-sm tabular-nums"><AnimatedNumber value={Math.round(r.score)} className="text-base font-semibold" springOptions={{ bounce: 0, duration: 600 }} /><span className="text-muted-foreground">/100</span></span>
             </div>
+            <p className="text-xs tabular-nums text-muted-foreground">
+              {(["demand", "saturation", "risk"] as const).filter((k) => data.weights[k] > 0).map((k, i) => `${i ? " · " : "Made of: "}${{ demand: "demand", saturation: "passenger pressure", risk: "low risk" }[k]} ${r.subScores[k] == null ? "n/a" : r.subScores[k]!.toFixed(0)}`).join("")}
+            </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span>
                 Demand turned away today: about {r.unmetDemand.flightsPerDay ? `${perDay(r.unmetDemand.flightsPerDay[0])} to ${perDay(r.unmetDemand.flightsPerDay[1])} flights a day, or ` : ""}
@@ -221,7 +224,7 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
       <Disclosure label="Try other priorities">
         <div className="grid gap-5 sm:grid-cols-3">
           {slider("demand", "Demand", "Traffic, growth since 2019")}
-          {slider("saturation", "Passenger pressure", "Full planes, passengers turned away")}
+          {slider("saturation", "Passenger pressure", "Busy gates or full planes, passengers turned away")}
           {slider("risk", "Low risk", "Several airlines, airfield not congested")}
         </div>
         <p className="mt-3 text-xs text-muted-foreground" role="status">

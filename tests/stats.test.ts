@@ -15,3 +15,12 @@ test("spillRate reproduces the MIT table", () => {
 test("spillRate grows with load factor", () => {
   expect(spillRate(0.9, 0.3)).toBeGreaterThan(spillRate(0.8, 0.3));
 });
+test("an airport counts itself even when its ratio differs in the last digit", () => {
+  const stored = 218993.51239669422, recomputed = 218993.51239669425; // the same division, written out and read back
+  expect(percentileRank(recomputed, [100_000, stored, 300_000])).toBeCloseTo(66.67, 1);
+  expect(percentileRank(stored, [100_000, recomputed, 300_000])).toBeCloseTo(66.67, 1);
+  expect(percentileRank(-0.05, [-0.05000000000000001, 0.1])).toBe(50); // also for negative values such as growth
+});
+test("two airports that really differ stay apart", () => {
+  expect(percentileRank(0.8, [0.800001, 0.9])).toBe(0);
+});

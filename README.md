@@ -8,7 +8,7 @@ Design and scoring methodology: [docs/DESIGN.md](docs/DESIGN.md). Agent evaluati
 
 ```bash
 npm install
-cp .env.example .env.local   # then fill in the three values
+cp .env.example .env.local   # then fill in the values
 npm run dev                  # http://localhost:3000
 ```
 
@@ -17,20 +17,23 @@ npm run dev                  # http://localhost:3000
 | `ANTHROPIC_API_KEY` | Claude API key |
 | `ACCESS_CODE` | Code the page asks for; `/?code=...` enters it once and removes it from the address bar |
 | `ANTHROPIC_MODEL` | Optional, defaults to `claude-opus-5-5` |
+| `OPENAI_API_KEY` | Optional: turns on the live voice conversation and the OpenAI read-aloud voice |
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `npm test` | Unit tests: scoring, tools, data fallback, access check |
-| `npm run eval` | Runs the real agent on twelve questions and writes `evals/REPORT.md` (spends API credit) |
+| `npm run eval` | Runs the real agent on fifteen questions and writes `evals/REPORT.md` (spends API credit) |
 | `npm run ingest` | Re-downloads BTS data (about 370 MB, a few minutes) and rebuilds `data/*.json`; needs `unzip` |
 
 ## Layout
 
 ```
 app/api/chat      streaming agent endpoint          lib/scoring   pure scoring functions
-app/api/score     re-ranking without the model      lib/data      live API, cache , fallback, preloaded files
+app/api/score     re-ranking without the model      lib/data      live API, cache, fallback, preloaded files
 lib/agent         loop, prompt, the tools           data/         preloaded JSON and hand-entered tables
 components/       chat, result cards, access gate   scripts/      ingest
+app/api/voice     key for a live voice session      tests/        unit tests
+app/api/speak     read-aloud voice                  evals/        agent evaluation
 ```

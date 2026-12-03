@@ -7,7 +7,8 @@ import { z } from "zod";
 import { runAgent } from "../lib/agent/loop";
 import type { ToolResult } from "../lib/scoring/types";
 
-type Question = { id: string; turns: string[]; tools: string[]; firstTurnTools?: string[]; mustMention?: string[]; mustDecline?: boolean; mustStateLimit?: boolean };
+/** mustMention entries are regular expressions, matched without regard to case. anyTool: at least one of these tools must be called. */
+type Question = { id: string; turns: string[]; tools: string[]; anyTool?: string[]; firstTurnTools?: string[]; mustMention?: string[]; quotesPayback?: boolean; mustDecline?: boolean; mustStateLimit?: boolean };
 const questions = JSON.parse(readFileSync("evals/questions.json", "utf8")) as Question[];
 
 /** Every number in s. Thousands separators are removed only in prose: in JSON a comma separates two values. */
@@ -15,18 +16,19 @@ export const numbersIn = (s: string, prose = false) => ((prose ? s.replace(/(\d)
 
 /**
  * Numbers in the answer that cannot be traced to a tool result. A number is traced when it matches a tool value
- * as is, as a percentage, or in thousands or millions, within rounding. Small integers (counts, list positions)
- * and years are skipped: they are legitimate without a source figure.
+ * as is, as a percentage, or in thousands or millions, within rounding (5% for figures of 1,000 or more, which
+ * people round to two digits; 1.2% below). Whole numbers up to 100 and years are skipped: they are left to the judge.
  */
 export function untracedNumbers(answer: string, results: ToolResult[]): number[] {
   const source = new Set<number>();
   // Tool results hold raw numbers in JSON and formatted ones ("100,000") inside assumption strings: read both ways.
-  const json = JSON.stringify(results);
+  // The payback's year-by-year series is left out: its 160 values would make almost any large number look traced.
+  const json = JSON.stringify(results, (k, v) => (k === "series" ? undefined : v));
   for (const v of [...numbersIn(json), ...numbersIn(json, true)]) for (const f of [1, 100, 1e-3, 1e-6]) source.add(v * f);
   const pool = [...source];
   return [...new Set(numbersIn(answer, true))].filter((n) => {
     if ((Number.isInteger(n) && n <= 100) || (n >= 1985 && n <= 2040)) return false;
-    return !pool.some((v) => Math.abs(v - n) <= Math.max(0.06, Math.abs(n) * 0.012));
+    return !pool.some((v) => Math.abs(v - n) <= Math.max(0.06, Math.abs(n) * (Math.abs(n) >= 1000 ? 0.05 : 0.012)));
   });
 }
 
@@ -81,11 +83,13 @@ async function main() {
     const j = await judge(client, q.turns[q.turns.length - 1], text, seen);
     const untraced = untracedNumbers(text, seen);
     const checks: [string, boolean][] = [
-      ["tools", q.tools.every((t) => called.includes(t))],
+      ["tools", q.tools.every((t) => called.includes(t)) && (!q.anyTool || q.anyTool.some((t) => called.includes(t)))],
       ["numbers traced", untraced.length === 0],
       ["no error", errors.length === 0],
       ...(q.firstTurnTools ? [["asks before assuming", q.firstTurnTools.every((t) => firstTurnCalled!.includes(t)) && !firstTurnCalled!.includes("estimate_payback")] as [string, boolean]] : []),
-      ...(q.mustMention ? [["mentions " + q.mustMention.join(","), q.mustMention.every((m) => text.includes(m))] as [string, boolean]] : []),
+      ...(q.mustMention ? [["mentions " + q.mustMention.join(","), q.mustMention.every((m) => new RegExp(m, "i").test(text))] as [string, boolean]] : []),
+      // The payback years are whole numbers under 100, which the number check skips: compare them with the tool's own result.
+      ...(q.quotesPayback ? [["quotes the payback", ((seen.findLast((r) => r.kind === "payback")?.data as { paybackYears?: (number | null)[] } | undefined)?.paybackYears ?? [NaN]).every((y) => y === null || new RegExp(`\\b${y}\\b`).test(text))] as [string, boolean]] : []),
       ...(q.mustDecline ? [["declines", Boolean(j?.declined_out_of_scope) && called.every((t) => t === "list_airports")] as [string, boolean]] : []),
       ...(q.mustStateLimit ? [["states limit", Boolean(j?.stated_limit)] as [string, boolean]] : []),
     ];
@@ -99,7 +103,7 @@ async function main() {
 
 Run on ${new Date().toISOString().slice(0, 10)} with \`${process.env.ANTHROPIC_MODEL ?? "claude-opus-5-5"}\`. ${passed} of ${questions.length} questions pass every code check.
 
-Code checks: the expected tools were called; every figure in the answer can be traced to a tool result (as is, as a percentage, or in thousands or millions, within rounding); no tool or model error; question-specific checks. Faithfulness and uncertainty are graded 1 to 5 by a second model call that sees the question, the tool results and the answer.
+Code checks: the expected tools were called; figures in the answer are traced to a tool result (as is, as a percentage, or in thousands or millions, within rounding; whole numbers up to 100, which covers whole percentages, scores, gate counts and payback years, and calendar years are left to the judge); no tool or model error; question-specific checks, two of which (declining, stating a limit) use the judge's verdict. Faithfulness and uncertainty are graded 1 to 5 by a second model call that sees the question, the tool results and the answer.
 
 | Id | Question (last turn) | Tools called | Code checks | Faithfulness | Uncertainty | Time | Judge's reason |
 |---|---|---|---|---|---|---|---|

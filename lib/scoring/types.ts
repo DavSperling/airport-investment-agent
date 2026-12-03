@@ -1,5 +1,5 @@
 export type HubSize = "large" | "medium" | "small" | "nonhub";
-export type ConstraintType = "passenger_cap" | "slots" | "runway" | "curfew";
+export type ConstraintType = "passenger_cap" | "gate_cap" | "slots" | "runway" | "curfew";
 export interface Constraint { type: ConstraintType; note: string; source: string }
 
 export interface AirportMetrics {

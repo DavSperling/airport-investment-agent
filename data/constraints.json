@@ -59,5 +59,12 @@
       "note": "FAA order of April 2026 limits scheduled operations during airfield construction; extended through 30 October 2027.",
       "source": "https://public-inspection.federalregister.gov/2026-20784.pdf"
     }
+  ],
+  "DAL": [
+    {
+      "type": "gate_cap",
+      "note": "Federal law caps Love Field at 20 gates for passenger service (Wright Amendment Reform Act of 2006).",
+      "source": "https://www.govinfo.gov/content/pkg/PLAW-109publ352/pdf/PLAW-109publ352.pdf"
+    }
   ]
 }

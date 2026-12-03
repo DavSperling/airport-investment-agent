@@ -21,7 +21,7 @@ export function estimatePayback(i: PaybackInput) {
   const g = i.annualGrowthPct / 100;
 
   // Passengers the new gates carry in year t: what is turned away today plus the growth since, up to their capacity.
-  // Under a legal passenger cap no passenger can be added, whatever the demand.
+  // Under a legal cap on passengers or on gates no passenger can be added, whatever the demand.
   const gained = (unmet: number, t: number) =>
     i.tier === "blocked" || t === 0 ? 0 : Math.round(Math.min(capacityAdded, unmet + i.enplanementsNow * ((1 + g) ** t - 1)));
 

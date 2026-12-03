@@ -189,7 +189,7 @@ async function delays(w: { first: number; last: number }) {
 async function gateCounts(): Promise<Map<string, number>> {
   const query = `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:> PREFIX ogc: <http://www.opengis.net/rdf#>
 SELECT ?iata (COUNT(DISTINCT ?g) AS ?gates) WHERE { ?a osmkey:aeroway "aerodrome" ; osmkey:iata ?iata . ?a ogc:sfContains ?g . ?g osmkey:aeroway "gate" } GROUP BY ?iata`;
-  const res = await fetch("https://qlever.dev/api/osm-planet?" + new URLSearchParams({ query }), { headers: { ...UA, Accept: "text/csv" } });
+  const res = await fetch("https://qlever.dev/api/osm-planet?" + new URLSearchParams({ query }), { headers: { ...UA, Accept: "text/csv" }, signal: AbortSignal.timeout(60_000) });
   if (!res.ok) throw new Error(`${res.status} from the QLever OpenStreetMap API`);
   const out = new Map<string, number>();
   for (const line of (await res.text()).trim().split("\n").slice(1)) {
@@ -208,12 +208,12 @@ async function main() {
   ]);
   console.log("facilities…");
   const fac = await facilities();
+  console.log("gates…"); // one quick call, made before the long steps so that a failure costs nothing
+  const gts = await gateCounts();
   console.log("routes…");
   const rts = await routes(tw);
   console.log("delays…");
   const dly = await delays(ow);
-  console.log("gates…");
-  const gts = await gateCounts();
 
   const constraints = JSON.parse(readFileSync("data/constraints.json", "utf8")) as Record<string, Constraint[]>;
 
@@ -266,6 +266,10 @@ async function main() {
   assert((distributions.large.loadFactor?.length ?? 0) >= 25, "large-hub distribution too small");
   assert(routesOut.ANC?.length > 50, "ANC routes missing");
   assert(airports.filter((a) => (a.hub === "large" || a.hub === "medium") && a.gates).length >= 60, "gate counts missing for most hubs");
+  for (const a of airports) {
+    const perGate = indicatorValue({ ...a, unmetPassengers: null }, "paxPerGate");
+    assert(perGate === null || (perGate > 40_000 && perGate < 500_000), `${a.code}: ${a.gates} gates for ${a.passengers12m} passengers is not plausible`);
+  }
   // Routes must add up to the airport's own traffic: a recoded airport would otherwise keep only part of its year.
   for (const a of airports) {
     const dep = (routesOut[a.code] ?? []).reduce((s, r) => s + (r[5] as number), 0);
@@ -278,7 +282,7 @@ async function main() {
   write("routes.json", routesOut);
   write("meta.json", {
     traffic_window: `${iso(tw.first)} to ${iso(tw.last)}`, routes_window: `${iso(tw.first)} to ${iso(tw.last)}`,
-    delays_window: `${iso(ow.first)} to ${iso(ow.last)}`, generated_at: new Date().toISOString().slice(0, 10), airports: airports.length,
+    delays_window: `${iso(ow.first)} to ${iso(ow.last)}`, gates_as_of: new Date().toISOString().slice(0, 10), generated_at: new Date().toISOString().slice(0, 10), airports: airports.length,
   });
 }
 

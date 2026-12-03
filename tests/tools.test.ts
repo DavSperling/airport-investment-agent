@@ -4,7 +4,7 @@ import { runTool, toolDefinitions } from "../lib/agent/tools";
 // No network in tests: the live API "fails", so tools fall back to the preloaded snapshot.
 beforeAll(() => { vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); })); });
 
-type Rank = { rows: { code: string; tier: string; score: number; reason: string }[] };
+type Rank = { rows: { code: string; tier: string; score: number; reason: string; saturation: { basis: string; met: boolean } }[] };
 
 test("tool definitions are valid object schemas", () => {
   expect(toolDefinitions.map((t) => t.name)).toEqual(["list_airports", "get_airport_metrics", "get_route_breakdown", "score_airports", "estimate_payback", "ask_user"]);
@@ -79,17 +79,30 @@ test("payback uses the figures given and reports the ones it assumed", async () 
   expect(r.kind).toBe("payback");
   expect(d.capexUsd).toBe(80e6);
   expect(d.assumed).toEqual(["revenuePerPassengerUsd", "annualGrowthPct"]);
-  expect(d.capacityPerGate).toBe(Math.round(d.enplanementsNow / d.gates!)); // what this airport's own gates board today
+  expect(d.capacityPerGate).toBe(100_000); // a small hub: its mapped gates are not used, the planning figure applies
   expect(d.series).toHaveLength(41);
   expect(r.assumptions.join(" ")).toMatch(/Typical values were used for: revenuePerPassengerUsd, annualGrowthPct/);
 });
-test("a new gate boards at least the planning figure, and no gate count falls back to it", async () => {
+test("at a hub, a new gate boards what the airport's own gates board, and at least the planning figure", async () => {
+  const busy = (await runTool("estimate_payback", { code: "BNA" })).data as Payback;
+  expect(busy.capacityPerGate).toBe(Math.round(busy.enplanementsNow / busy.gates!));
+  expect(busy.capacityPerGate).toBeGreaterThan(200_000);
   const quiet = (await runTool("estimate_payback", { code: "MKE" })).data as Payback; // about 59,000 passengers a gate today
-  expect(quiet.gates).toBeGreaterThan(0);
   expect(quiet.capacityPerGate).toBe(100_000);
-  const uncounted = (await runTool("estimate_payback", { code: "BDL" })).data as Payback; // no gate mapped inside its boundary
-  expect(uncounted.gates).toBeNull();
-  expect(uncounted.capacityPerGate).toBe(100_000);
+});
+test("hubs are explained by their gates, and a gate cap blocks", async () => {
+  const { rows } = (await runTool("score_airports", { codes: ["AUS", "IAD", "DAL", "PWM"] })).data as Rank;
+  const by = Object.fromEntries(rows.map((r) => [r.code, r]));
+  expect(by.AUS.tier).toBe("candidate");
+  expect(by.AUS.reason).toMatch(/gates boards about .* more than at most large hubs/);
+  expect(by.IAD.tier).toBe("no_need");
+  expect(by.IAD.reason).toMatch(/gates still have room/);
+  expect(by.DAL.tier).toBe("blocked");
+  expect(by.DAL.reason).toMatch(/20 gates.*cannot be added/);
+  expect(by.PWM.reason).toMatch(/planes are \d+% full/); // a small hub keeps the load-factor rule
+  expect(by.AUS.saturation).toEqual({ basis: "gates", met: true }); // the verdict the model is told to quote
+  expect(by.IAD.saturation.met).toBe(false);
+  expect(by.PWM.saturation.basis).toBe("load_factor");
 });
 test("payback at a capped airport never pays back, whatever the inputs", async () => {
   const d = (await runTool("estimate_payback", { code: "SNA", gates_added: 8, cost_per_gate_usd_millions: 1, revenue_per_passenger_usd: 200 })).data as Payback;

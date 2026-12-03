@@ -2,7 +2,10 @@
 export function percentileRank(value: number, sorted: number[]): number {
   if (sorted.length === 0) return 50;
   let n = 0;
-  for (const v of sorted) if (v <= value) n++;
+  // An airport's own value is in the list. A ratio recomputed at run time can differ from the stored one in its last
+  // digit, so equality is taken with a tiny tolerance: otherwise the airport would not count itself.
+  const limit = value + Math.abs(value) * 1e-9;
+  for (const v of sorted) if (v <= limit) n++;
   return (100 * n) / sorted.length;
 }
 
