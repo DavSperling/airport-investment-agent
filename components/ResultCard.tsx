@@ -127,7 +127,7 @@ function RouteBreakdown({ result, open }: { result: ToolResult; open: boolean })
   const [shown, more] = useCap(d.groups);
   const by = d.group_by.replace("_", " ");
   return (
-    <Shell icon={Waypoints} open={open} title={`${d.code}: where the flights go`} description={`${int(d.total_departures)} departures over 12 months, ${d.include_cargo ? "cargo flights included" : "passenger flights only"}`} result={result}
+    <Shell icon={Waypoints} open={open} title={`${d.code}: flights by ${{ distance_band: "distance", destination: "destination", carrier: "airline" }[d.group_by] ?? by}`} description={`${int(d.total_departures)} departures over 12 months, ${d.include_cargo ? "cargo flights included" : "passenger flights only"}`} result={result}
       howToRead="The boxes give the share of this airport's departures that are long-haul or international, counted two ways: with cargo flights and without. The table below splits the same departures by group.">
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Long-haul, over 4,000 km" value={pct(d.long_haul_share.over_4000_km.passenger_only)} note={`passenger flights · ${pct(d.long_haul_share.over_4000_km.all_flights)} with cargo`} />
@@ -221,7 +221,9 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
         ))}
       </ol>
       {more}
-      <Disclosure label="Try other priorities">
+      {/* The sliders stay in view: re-ranking without the model is the point of the card. */}
+      <div className="border-t pt-3">
+        <p className="mb-3 text-sm font-medium">Change the priorities</p>
         <div className="grid gap-5 sm:grid-cols-3">
           {slider("demand", "Demand", "Traffic, growth since 2019")}
           {slider("saturation", "Passenger pressure", "Busy gates or full planes, passengers turned away")}
@@ -230,7 +232,9 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
         <p className="mt-3 text-xs text-muted-foreground" role="status">
           {failed ? "Could not recompute. Showing the previous ranking." : "Move a slider: the scores above are recomputed by code, with no call to the AI model. Labels do not change, only the order within each label."}
         </p>
-        <div className="mt-3 overflow-x-auto">
+      </div>
+      <Disclosure label="Scores under other priorities">
+        <div className="overflow-x-auto">
           <Table>
             <TableHeader><TableRow><TableHead>Score if you favour…</TableHead><TableHead className={num}>Your setting</TableHead><TableHead className={num}>Demand</TableHead><TableHead className={num}>Passenger pressure</TableHead></TableRow></TableHeader>
             <TableBody>

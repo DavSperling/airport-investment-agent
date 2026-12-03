@@ -96,12 +96,12 @@ const listAirportsTool = {
     const rows = listAirports({ states: i.states, hubSizes: i.hub_sizes, minPassengers: i.min_passengers });
     return {
       kind: "airport_list",
-      data: rows.slice(0, 60).map((a) => ({ code: a.code, name: a.name, state: a.state, hub: a.hub, passengers12m: a.passengers12m, growthVs2019: a.growthVs2019, loadFactor: a.loadFactor })),
+      data: rows.slice(0, 80).map((a) => ({ code: a.code, name: a.name, state: a.state, hub: a.hub, passengers12m: a.passengers12m, growthVs2019: a.growthVs2019, loadFactor: a.loadFactor })),
       assumptions: [
         `Scope: US airports with at least 10,000 departing passengers a year (${meta.airports} airports).`,
         "Hub size is computed from BTS traffic with the FAA thresholds (1%, 0.25%, 0.05% of national enplanements); it can differ slightly from the FAA's official list.",
         "Passengers are departing passengers (enplanements), not total passengers.",
-        ...(rows.length > 60 ? [`Showing the 60 largest of ${rows.length} matches.`] : []),
+        ...(rows.length > 80 ? [`Showing the 80 largest of ${rows.length} matches.`] : []),
       ],
       data_as_of: meta.traffic_window, sources: [SOURCES.traffic, SOURCES.facilities],
     };
@@ -186,8 +186,8 @@ const weights = z.object({ demand: z.number().min(0).max(10), saturation: z.numb
 
 const scoreTool = {
   name: "score_airports",
-  description: "Apply the deterministic investment screen to up to 25 airports (traffic read live from the BTS API): a tier (candidate, constrained by airfield or slots, no clear need, blocked by a legal cap on passengers or on gates), a 0-100 score, the score under two alternative weightings, an order-of-magnitude range of unmet demand (in passengers a year and as equivalent flights a year and a day), and a land-pressure alert. Each row carries 'saturation': whether the airport passes the saturation sign and on which measure (gates or load_factor); quote that verdict rather than judging the figures yourself. An airport's tier and score do not depend on which other airports are in the list. Use it for any ranking or 'is X a good candidate' question.",
-  schema: z.object({ codes: z.array(code).min(1).max(25), weights: weights.optional().describe("Relative weights of demand, saturation and low risk (no dominant carrier, uncongested airfield). Default: equal.") }),
+  description: "Apply the deterministic investment screen to up to 70 airports, enough for every large and medium hub in one call (traffic read live from the BTS API): a tier (candidate, constrained by airfield or slots, no clear need, blocked by a legal cap on passengers or on gates), a 0-100 score, the score under two alternative weightings, an order-of-magnitude range of unmet demand (in passengers a year and as equivalent flights a year and a day), and a land-pressure alert. Each row carries 'saturation': whether the airport passes the saturation sign and on which measure (gates or load_factor); quote that verdict rather than judging the figures yourself. An airport's tier and score do not depend on which other airports are in the list. Use it for any ranking or 'is X a good candidate' question.",
+  schema: z.object({ codes: z.array(code).min(1).max(70), weights: weights.optional().describe("Relative weights of demand, saturation and low risk (no dominant carrier, uncongested airfield). Default: equal.") }),
   async run(i: { codes: string[]; weights?: z.infer<typeof weights> }): Promise<ToolResult> {
     const w = i.weights ?? DEFAULT_WEIGHTS;
     const { airports, sourceNote, trafficAsOf } = await resolve([...new Set(i.codes)]);
