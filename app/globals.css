@@ -142,6 +142,10 @@
   html {
     @apply font-sans;
   }
+  /* No elastic overscroll, so the sticky header and message box stay still. On both: browsers differ on which one sets it for the page. */
+  html, body {
+    overscroll-behavior: none;
+  }
   ::selection {
     background: rgb(15 15 13 / 0.14);
   }
