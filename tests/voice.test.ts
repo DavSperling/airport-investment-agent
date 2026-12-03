@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { POST } from "../app/api/voice/route";
+import { POST as speak } from "../app/api/speak/route";
 import { forVoice } from "../components/useVoice";
 
 const req = (code = "secret") => new Request("http://x/api/voice", { method: "POST", headers: { "x-access-code": code } });
@@ -37,4 +38,18 @@ test("what the voice model hears: the written answer, the questions to ask, or t
   expect(forVoice({ ...base, text: "1. Gates?", questions: [{ question: "How many gates?", options: ["4 gates", "8 gates"] }] })).toContain("How many gates? Suggested answers: 4 gates, 8 gates.");
   expect(forVoice({ ...base, text: "", error: "cut off" })).toBe("Error: cut off");
   expect(forVoice(undefined)).toMatch(/^Error/);
+});
+
+test("read-aloud route: access code, missing key, then the audio is passed through", async () => {
+  vi.stubEnv("ACCESS_CODE", "secret");
+  vi.stubEnv("OPENAI_API_KEY", "");
+  const say = (code: string, text = "Boston leads.") => new Request("http://x/api/speak", { method: "POST", headers: { "x-access-code": code }, body: JSON.stringify({ text }) });
+  expect((await speak(say("wrong!"))).status).toBe(401);
+  expect((await speak(say("secret"))).status).toBe(503);
+  vi.stubEnv("OPENAI_API_KEY", "sk-real");
+  expect((await speak(say("secret", ""))).status).toBe(400);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("mp3-bytes")));
+  const res = await speak(say("secret"));
+  expect(res.headers.get("Content-Type")).toBe("audio/mpeg");
+  expect(await res.text()).toBe("mp3-bytes");
 });

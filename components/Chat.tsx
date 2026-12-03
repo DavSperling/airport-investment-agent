@@ -107,22 +107,50 @@ function Trace({ message }: { message: ChatMessage }) {
   );
 }
 
+// One answer is read at a time, by an OpenAI voice when the server has a key and by the browser's voice otherwise.
+let reading = 0; // changes whenever reading starts or stops, so a voice still loading knows it was cancelled
+let stopAudio: (() => void) | null = null;
+function stopReading() {
+  reading++;
+  if (typeof window !== "undefined") window.speechSynthesis?.cancel();
+  stopAudio?.();
+  stopAudio = null;
+}
+
 function Assistant({ message, streaming, last, asking }: { message: ChatMessage; streaming: boolean; last: boolean; asking: boolean }) {
-  const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
+  const { code } = useAccess();
   const [speaking, setSpeaking] = useState(false);
   // A list of airports is usually just the agent's first step towards a ranking: show it only when it is the answer itself.
   const visible = message.results.some((r) => r.kind !== "airport_list") ? message.results.filter((r) => r.kind !== "airport_list") : message.results;
   // Open the table that answers the question: the payback estimate when there is one, otherwise the last one.
   const paybackAt = visible.findIndex((r) => r.kind === "payback");
   const openIndex = paybackAt >= 0 ? paybackAt : visible.length - 1;
-  useEffect(() => () => { if (typeof window !== "undefined") window.speechSynthesis?.cancel(); }, []);
-  const toggleSpeech = () => {
-    window.speechSynthesis.cancel(); // stops this answer, or any other one still being read
+  useEffect(() => stopReading, []);
+  const toggleSpeech = async () => {
+    stopReading(); // stops this answer, or any other one still being read
     if (speaking) { setSpeaking(false); return; }
-    const u = new SpeechSynthesisUtterance(message.text.replace(/[*_#`|]/g, ""));
-    u.onend = u.onerror = () => setSpeaking(false);
+    const mine = reading;
+    const text = message.text.replace(/[*_#`|]/g, "");
     setSpeaking(true);
-    window.speechSynthesis.speak(u);
+    try {
+      const res = await fetch("/api/speak", {
+        method: "POST", body: JSON.stringify({ text: text.slice(0, 4000) }),
+        headers: { "Content-Type": "application/json", "x-access-code": code, "x-openai-key": sessionStorage.getItem("openai-key") ?? "" },
+      });
+      if (!res.ok) throw new Error("no server voice");
+      // shortcut: the whole clip is downloaded before it plays (about a second for a short answer); stream it if answers get long.
+      const audio = new Audio(URL.createObjectURL(await res.blob()));
+      if (mine !== reading) return;
+      stopAudio = () => { audio.pause(); setSpeaking(false); };
+      audio.onended = audio.onerror = () => setSpeaking(false);
+      await audio.play();
+    } catch {
+      if (mine !== reading) return;
+      if (!("speechSynthesis" in window)) { setSpeaking(false); return; }
+      const u = new SpeechSynthesisUtterance(text);
+      u.onend = u.onerror = () => setSpeaking(false);
+      window.speechSynthesis.speak(u);
+    }
   };
   return (
     <div className="space-y-4">
@@ -144,7 +172,7 @@ function Assistant({ message, streaming, last, asking }: { message: ChatMessage;
       {!streaming && visible.map((r, i) => <ResultCard key={i} result={r} defaultOpen={last && i === openIndex} />)}
       {!streaming && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {canSpeak && message.text && !message.questions && (
+          {message.text && !message.questions && (
             <button type="button" aria-pressed={speaking} onClick={toggleSpeech} className="flex items-center gap-1.5 rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
               {speaking ? <><Square className="size-3" aria-hidden /> Stop reading</> : <><Volume2 className="size-3.5" aria-hidden /> Read aloud</>}
             </button>
@@ -179,7 +207,7 @@ export function Chat({ scope }: { scope: string }) {
 
   const submit = (text: string) => {
     if (!text.trim() || busy) return;
-    window.speechSynthesis?.cancel();
+    stopReading();
     setLiveFrom((v) => v ?? messages.length);
     send(text);
     setDraft("");
@@ -201,8 +229,8 @@ export function Chat({ scope }: { scope: string }) {
   };
   // Voice conversation: the voice model passes each airport question to the same agent, so the answer and its tables land in this chat.
   const voice = useVoice(code, (question) => { setLiveFrom((v) => v ?? messages.length); return send(question).then(forVoice); }, forgetCode);
-  const toggleVoice = () => { window.speechSynthesis?.cancel(); recognition.current?.stop(); if (voice.state === "off") voice.start(); else voice.stop(); };
-  const newChat = () => { window.speechSynthesis?.cancel(); reset(); setDraft(""); setLiveFrom(0); window.scrollTo({ top: 0 }); };
+  const toggleVoice = () => { stopReading(); recognition.current?.stop(); if (voice.state === "off") voice.start(); else voice.stop(); };
+  const newChat = () => { stopReading(); reset(); setDraft(""); setLiveFrom(0); window.scrollTo({ top: 0 }); };
   const live = (i: number) => liveFrom !== null && i >= liveFrom;
 
   const empty = messages.length === 0;
