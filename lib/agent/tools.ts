@@ -13,7 +13,7 @@ const SOURCES = {
   delays: "BTS Airline On-Time Performance, reporting carriers (transtats.bts.gov)",
   facilities: "BTS NTAD Aviation Facilities (state, acreage)",
   manual: "Hand-entered regulatory constraints, each with its own source link",
-  gates: "Gate counts: OpenStreetMap, queried through the QLever SPARQL API (© OpenStreetMap contributors, ODbL, openstreetmap.org/copyright)",
+  gates: "Gate counts: OpenStreetMap, queried through the QLever SPARQL API (© OpenStreetMap contributors, ODbL, openstreetmap.org/copyright) for large and medium hubs; published figures for small hubs, listed with their source links in data/published-gates.json",
 };
 
 const code = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3}$/, "Use the 3-letter airport code, e.g. SFO");
@@ -134,7 +134,7 @@ const metricsTool = {
         "Percentiles compare each airport with all US airports of the same hub size, not with the other airports in this answer.",
         `Congestion is "high" when at least two of the three delay measures are in the top quarter of the peer group, "moderate" for one. This rule is a convention, not a published standard.`,
         "Delays cover domestic flights of US reporting carriers only; international and cargo flights are not in the on-time data.",
-        "Gates are those mapped in OpenStreetMap inside the airport boundary, used for large and medium hubs only. The count is usually within 10% of the airport's published figure; the largest gaps found were about 25% (a closed concourse still mapped, remote stands counted, recent gates not yet mapped).",
+        "At large and medium hubs, gates are those mapped in OpenStreetMap inside the airport boundary; at small hubs they are published figures (airport sites, Wikipedia, press). The OpenStreetMap count is usually within 10% of the airport's published figure; the largest gaps found were about 25% (a closed concourse still mapped, remote stands counted, recent gates not yet mapped).",
         "Land area is the whole airport property, runways included, so passengers per acre is a coarse signal. Its percentile is measured against the large and medium hubs, whatever the airport's own size.",
       ],
       data_as_of: `traffic ${trafficAsOf}; delays ${meta.delays_window}; gates as mapped on ${meta.gates_as_of}`,
@@ -208,8 +208,8 @@ const scoreTool = {
         "Tiers come first and are not averaged away: a legal cap on passengers or on gates makes an airport 'blocked' whatever its score.",
         "Legal, slot and runway limits are entered by hand for a few airports, each with its source. An airport with none recorded may still have one.",
         sourceNote,
-        `Saturation sign for large and medium hubs: each gate boards more passengers a year than at half of the hubs of the same size (gate counts from OpenStreetMap). For smaller airports, where the mapped counts are too incomplete to compare, and for a hub with no count: load factor of at least ${THRESHOLDS.loadFactor * 100}%. Both thresholds are conventions of this tool, not published standards.`,
-        "Score: weighted mean of demand (traffic, growth since 2019), saturation (gate use at large and medium hubs, load factor elsewhere, and passengers turned away) and low risk (no dominant carrier, uncongested airfield). Between a gate count 10% too low and 10% too high, a hub's score moves by about 3 points, 7 at most. Each indicator is a percentile among US airports of the same hub size, except traffic and passengers turned away, ranked nationwide so that a large upside counts for more.",
+        `Saturation sign for hubs: each gate boards more passengers a year than at half of the hubs of the same size (gate counts from OpenStreetMap for large and medium hubs, from published figures for small hubs). For non-hub airports and for a hub with no count: load factor of at least ${THRESHOLDS.loadFactor * 100}%. Both thresholds are conventions of this tool, not published standards.`,
+        "Score: weighted mean of demand (traffic, growth since 2019), saturation (gate use at hubs, load factor elsewhere, and passengers turned away) and low risk (no dominant carrier, uncongested airfield). Between a gate count 10% too low and 10% too high, a hub's score moves by about 3 points, 7 at most. Each indicator is a percentile among US airports of the same hub size, except traffic and passengers turned away, ranked nationwide so that a large upside counts for more.",
         "Airfield delays (taxi-out, air-traffic delay) lower the score: they mean runways or airspace bind before the terminal does.",
         "Indicators listed under 'missing' were left out of the score, not guessed.",
         `Unmet demand is an order of magnitude from route load factors (spill model, demand variability ${THRESHOLDS.spillK[0]} to ${THRESHOLDS.spillK[1]}) on 12-month route averages, which smooth out seasonal and peak-hour spikes; revenue uses about $${THRESHOLDS.revenuePerPassengerUsd[0]}-${THRESHOLDS.revenuePerPassengerUsd[1]} per passenger of volume-driven airport revenue.`,
@@ -270,7 +270,7 @@ const paybackTool = {
         "Passengers gained in a year are those turned away today plus the growth in demand since, up to what the new gates can board. This assumes the existing terminal is full, so that all growth needs the new gates.",
         capacityPerGate > THRESHOLDS.enplanementsPerGate
           ? `A new gate is assumed to board ${capacityPerGate.toLocaleString("en-US")} passengers a year: what each of this airport's ${a.gates} gates boards today (gate count from OpenStreetMap).`
-          : `A new gate is assumed to board ${capacityPerGate.toLocaleString("en-US")} passengers a year, a planning-guide figure used for smaller airports and wherever the airport's own gates board fewer.`,
+          : `A new gate is assumed to board ${capacityPerGate.toLocaleString("en-US")} passengers a year, a planning-guide figure used where gates are not counted and wherever the airport's own gates board fewer.`,
         assumed.length
           ? `Typical values were used for: ${assumed.join(", ")}. They are indicative, not quotes: cost per gate from public project announcements (about $20M to $130M), about $20 of volume-driven airport revenue per passenger, growth from FAA forecasts for large hubs.`
           : "Every input was given by the user; no typical value was used.",

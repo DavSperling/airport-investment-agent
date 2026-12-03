@@ -216,6 +216,9 @@ async function main() {
   const dly = await delays(ow);
 
   const constraints = JSON.parse(readFileSync("data/constraints.json", "utf8")) as Record<string, Constraint[]>;
+  // Small hubs: OpenStreetMap is too incomplete there (2 gates mapped at Jackson Hole, which has 11), so their counts are
+  // published figures collected by hand, each with its source link. A small hub with no published figure has no count.
+  const published = JSON.parse(readFileSync("data/published-gates.json", "utf8")) as Record<string, { gates: number; source: string }>;
 
   // FAA hub definition: share of national enplanements. Only airports located in the facilities file (US) count.
   const us = [...cur].filter(([code, t]) => fac.has(code) && t.passengers >= 10_000);
@@ -234,7 +237,7 @@ async function main() {
       taxiOutMin: d && d.taxiN >= 500 ? d.taxiOut / d.taxiN : null, // fewer than 500 reported flights a year is too thin to compare
       depDelayedShare: d && d.flights >= 500 ? d.late / d.flights : null,
       nasDelayMinPerFlight: d && d.flights >= 500 ? d.nasMin / d.flights : null,
-      acreage: f.acreage, gates: gts.get(code) || null,
+      acreage: f.acreage, gates: published[code]?.gates ?? (hubOf(t.passengers) === "small" ? null : gts.get(code) || null),
       topCarrierShare: topCarrierShare(rows), constraints: constraints[code] ?? [],
     };
   }).sort((a, b) => b.passengers12m - a.passengers12m);
@@ -268,7 +271,7 @@ async function main() {
   assert(airports.filter((a) => (a.hub === "large" || a.hub === "medium") && a.gates).length >= 60, "gate counts missing for most hubs");
   for (const a of airports) {
     const perGate = indicatorValue({ ...a, unmetPassengers: null }, "paxPerGate");
-    assert(perGate === null || (perGate > 40_000 && perGate < 500_000), `${a.code}: ${a.gates} gates for ${a.passengers12m} passengers is not plausible`);
+    assert(perGate === null || (perGate > 10_000 && perGate < 500_000), `${a.code}: ${a.gates} gates for ${a.passengers12m} passengers is not plausible`);
   }
   // Routes must add up to the airport's own traffic: a recoded airport would otherwise keep only part of its year.
   for (const a of airports) {

@@ -45,8 +45,8 @@ test("at a hub with a gate count, gate use decides saturation instead of load fa
   // 15M passengers: 60 gates board 250,000 each (above the peer median of 175,000), 150 gates board 100,000 each
   expect(tierOf(m({ gates: 60, loadFactor: 0.7, growthVs2019: 0.1 }), dist)).toBe("candidate");
   expect(tierOf(m({ gates: 150, loadFactor: 0.85, growthVs2019: 0.1 }), dist)).toBe("no_need");
-  // small airports, and hubs with no gate mapped, keep the load-factor rule
-  expect(tierOf(m({ hub: "small", gates: 150, loadFactor: 0.85, growthVs2019: 0.1 }), dist)).toBe("candidate");
+  // non-hub airports, and hubs with no gate count, keep the load-factor rule
+  expect(tierOf(m({ hub: "nonhub", gates: 150, loadFactor: 0.85, growthVs2019: 0.1 }), dist)).toBe("candidate");
   expect(tierOf(m({ gates: null, loadFactor: 0.85, growthVs2019: 0.1 }), dist)).toBe("candidate");
 });
 test("the gate rule takes the busier half of the hubs, and a legal cap on gates blocks", () => {
@@ -61,7 +61,7 @@ test("at a hub with a gate count, the saturation score reads the gates, not the 
   expect(busy.subScores.saturation).toBeGreaterThan(quiet.subScores.saturation!);
   expect(scoreAirport(m({ gates: 60, loadFactor: 0.9 }), dist).score).toBe(busy.score); // load factor no longer moves it
   expect(busy.missing).toEqual([]);
-  expect(scoreAirport(m({ hub: "small", gates: 60 }), dist).score).toBe(scoreAirport(m({ hub: "small" }), dist).score); // small airports: unchanged
+  expect(scoreAirport(m({ hub: "nonhub", gates: 60 }), dist).score).toBe(scoreAirport(m({ hub: "nonhub" }), dist).score); // non-hub airports: unchanged
 });
 test("score is monotonic in load factor and bounded", () => {
   expect(scoreAirport(m({ loadFactor: 0.88 }), dist).score).toBeGreaterThan(scoreAirport(m({ loadFactor: 0.8 }), dist).score);

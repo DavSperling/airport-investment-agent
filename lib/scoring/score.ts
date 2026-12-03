@@ -19,9 +19,9 @@ export const THRESHOLDS = {
   revenuePerPassengerUsd: [19, 20] as const,
 };
 
-// OpenStreetMap maps the gates of 65 of the 66 large and medium hubs, closely enough to compare them. At smaller
-// airports the mapped counts are too incomplete (2 gates at Jackson Hole, which has 11), so gates are not used there.
-export const GATE_HUBS: HubSize[] = ["large", "medium"];
+// Gates are counted for the hubs: from OpenStreetMap at large and medium hubs (65 of 66), from published figures at
+// small hubs (70 of 79), where the map is too incomplete. Non-hubs, and a hub with no count, keep the load-factor rule.
+export const GATE_HUBS: HubSize[] = ["large", "medium", "small"];
 
 /** Raw value of an indicator for one airport; null when an input is missing. */
 export function indicatorValue(m: AirportMetrics, i: Indicator): number | null {

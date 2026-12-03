@@ -1,0 +1,282 @@
+{
+ "ABE": {
+  "gates": 9,
+  "source": "https://en.wikipedia.org/wiki/Lehigh_Valley_International_Airport"
+ },
+ "ALB": {
+  "gates": 18,
+  "source": "https://www.albany.org/blog/post/albany-airport-guide/"
+ },
+ "ATW": {
+  "gates": 10,
+  "source": "https://atwairport.com/elevate"
+ },
+ "AVL": {
+  "gates": 7,
+  "source": "https://flyavl.com/AVLForward"
+ },
+ "BHM": {
+  "gates": 19,
+  "source": "https://en.wikipedia.org/wiki/Birmingham%E2%80%93Shuttlesworth_International_Airport"
+ },
+ "BIL": {
+  "gates": 9,
+  "source": "https://flybillings.com/1779/Airport-Overview"
+ },
+ "BTV": {
+  "gates": 11,
+  "source": "https://btvmasterplan.com/wp-content/uploads/2022/01/Chapter-2-Inventory-of-Existing-Conditions.pdf"
+ },
+ "BZN": {
+  "gates": 12,
+  "source": "https://bozemanairport.com/etep2030"
+ },
+ "CAE": {
+  "gates": 9,
+  "source": "https://www.foth.com/featured-projects/columbia-metropolitan-airports-passenger-boarding-bridge-improvement-program/"
+ },
+ "CAK": {
+  "gates": 9,
+  "source": "https://aviationindustry-news.com/akron-canton-debuts-37-million-gate-modernization"
+ },
+ "CHA": {
+  "gates": 8,
+  "source": "https://en.wikipedia.org/wiki/Chattanooga_Metropolitan_Airport"
+ },
+ "CID": {
+  "gates": 13,
+  "source": "https://flycid.com/cid-opens-new-extension-ahead-of-spring-break/"
+ },
+ "COS": {
+  "gates": 12,
+  "source": "https://coloradosprings.gov/flycos/about-airport"
+ },
+ "DAY": {
+  "gates": 22,
+  "source": "https://www.aviationpros.com/airport-business/airport-infrastructure-operations/news/21251887/dayton-airport-to-invest-40m-on-upgrades-to-concourse"
+ },
+ "DSM": {
+  "gates": 13,
+  "source": "https://www.aviationpros.com/airport-business/news/55352951/des-moines-international-airport-marks-one-year-milestone-ahead-of-new-terminal-opening"
+ },
+ "ECP": {
+  "gates": 7,
+  "source": "https://www.iflybeaches.com/documents/beaches-international-airport-fact-sheet-2"
+ },
+ "ELP": {
+  "gates": 15,
+  "source": "https://elpasointernationalairport.com/assets/documents/Airport/About/Operating-Reports/Past-Reports/Annual-Report_2010.pdf"
+ },
+ "EUG": {
+  "gates": 10,
+  "source": "https://liftoffeug.com/expansion/"
+ },
+ "EYW": {
+  "gates": 8,
+  "source": "https://eyw.com/article-detail/post_detail/March-2024"
+ },
+ "FAI": {
+  "gates": 8,
+  "source": "https://en.wikipedia.org/wiki/Fairbanks_International_Airport"
+ },
+ "FAR": {
+  "gates": 9,
+  "source": "https://kfgo.com/2026/02/04/four-more-passenger-gates-opening-at-hector-international-airport-next-week/"
+ },
+ "FSD": {
+  "gates": 7,
+  "source": "https://www.sfairport.com/hubfs/Dev%20Plans/Existing_Conditions.pdf"
+ },
+ "FWA": {
+  "gates": 9,
+  "source": "https://constructionreviewonline.com/fort-wayne-international-airport-completes-140-million-project-gateway-terminal-overhaul/"
+ },
+ "GEG": {
+  "gates": 20,
+  "source": "https://www.spokaneairports.com/at-the-airport/map/"
+ },
+ "GRR": {
+  "gates": 22,
+  "source": "https://www.grr.org/news/concourse-a-expansion"
+ },
+ "GSO": {
+  "gates": 25,
+  "source": "https://flyfrompti.com/wp-content/uploads/2020/04/Airport-Master-Plan-Update.pdf"
+ },
+ "GSP": {
+  "gates": 13,
+  "source": "https://en.wikipedia.org/wiki/Greenville\u2013Spartanburg_International_Airport"
+ },
+ "GUM": {
+  "gates": 18,
+  "source": "https://www.guamairport.com/docs/pages/corporate/reports/airport-master-plan-update/airport-master-plan-update-2023.pdf"
+ },
+ "HPN": {
+  "gates": 6,
+  "source": "https://en.wikipedia.org/wiki/Westchester_County_Airport"
+ },
+ "HRL": {
+  "gates": 7,
+  "source": "https://en.wikipedia.org/wiki/Valley_International_Airport"
+ },
+ "HSV": {
+  "gates": 14,
+  "source": "https://portofhuntsville.com/wp-content/uploads/Website-AMP.pdf"
+ },
+ "HVN": {
+  "gates": 3,
+  "source": "https://www.travelweekly.com/Travel-News/Airline-News/Avelo-versus-Breeze-in-New-Haven"
+ },
+ "ICT": {
+  "gates": 12,
+  "source": "https://www.flywichita.com/terminal-design/"
+ },
+ "ILM": {
+  "gates": 9,
+  "source": "https://en.wikipedia.org/wiki/Wilmington_International_Airport"
+ },
+ "ISP": {
+  "gates": 8,
+  "source": "https://www.ispterminal.com/files/ISP%20Terminal%20and%20Rail%20Integration%20Presentation.pdf"
+ },
+ "ITO": {
+  "gates": 7,
+  "source": "https://airports.hawaii.gov/ito/wp-content/uploads/sites/5/2026/08/ITO-Master-Plan-2002.pdf"
+ },
+ "JAC": {
+  "gates": 11,
+  "source": "https://en.wikipedia.org/wiki/Jackson_Hole_Airport"
+ },
+ "KOA": {
+  "gates": 10,
+  "source": "https://airports.hawaii.gov/koa/airport-info/tarmac-delay-contingency-plan/"
+ },
+ "LEX": {
+  "gates": 12,
+  "source": "https://www.bluegrassairport.com/wp-content/uploads/2025/08/MasterPlan_Chapter2_DIGITAL.pdf"
+ },
+ "LGB": {
+  "gates": 11,
+  "source": "https://longbeach.gov/lgb/community-information/passenger-concourse-enhancement-project/"
+ },
+ "LIH": {
+  "gates": 8,
+  "source": "https://airports.hawaii.gov/lih/airport-info/"
+ },
+ "LIT": {
+  "gates": 12,
+  "source": "https://clintonairport.com/wp-content/uploads/2026/08/LIT-2025-ACFR-Final-6-2-26.pdf"
+ },
+ "MAF": {
+  "gates": 6,
+  "source": "https://newswest9.com/article/news/local/midland-international-air-space-port-airport-experience/513-d282fc63-897f-4626-bd28-c791d4edf5af"
+ },
+ "MDT": {
+  "gates": 12,
+  "source": "https://www.flyhia.com/airport-authority/excessive-tarmac-delay-plans/"
+ },
+ "MEM": {
+  "gates": 23,
+  "source": "https://flymemphis.com/modernization-faqs/"
+ },
+ "MFE": {
+  "gates": 6,
+  "source": "https://en.wikipedia.org/wiki/McAllen_Miller_International_Airport"
+ },
+ "MHT": {
+  "gates": 15,
+  "source": "https://www.flymanchester.com/wp-content/uploads/2025/04/MHT-MEDIA-GUIDE.pdf"
+ },
+ "MSN": {
+  "gates": 16,
+  "source": "https://en.wikipedia.org/wiki/Dane_County_Regional_Airport"
+ },
+ "MYR": {
+  "gates": 18,
+  "source": "https://airportimprovement.com/article/myrtle-beach-intl-expands-terminal-to-support-post-pandemic-growth/"
+ },
+ "OKC": {
+  "gates": 21,
+  "source": "https://web.mappedin.com/will-rogers-world-airport/will-rogers-world-airport.html#/category?category=Gates&expanded=true"
+ },
+ "PGD": {
+  "gates": 12,
+  "source": "https://cleared4takeoff.com/?p=9814"
+ },
+ "PIE": {
+  "gates": 12,
+  "source": "https://en.wikipedia.org/wiki/St._Pete%E2%80%93Clearwater_International_Airport"
+ },
+ "PNS": {
+  "gates": 12,
+  "source": "https://en.wikipedia.org/wiki/Pensacola_International_Airport"
+ },
+ "PSC": {
+  "gates": 5,
+  "source": "https://en.wikipedia.org/wiki/Tri-Cities_Airport_(Washington)"
+ },
+ "PSP": {
+  "gates": 18,
+  "source": "https://calmatters.org/economy/2025/02/palm-springs-airport-upgrade/"
+ },
+ "PVD": {
+  "gates": 22,
+  "source": "https://en.wikipedia.org/wiki/Rhode_Island_T._F._Green_International_Airport"
+ },
+ "PVU": {
+  "gates": 4,
+  "source": "https://en.wikipedia.org/wiki/Provo_Airport"
+ },
+ "RDM": {
+  "gates": 11,
+  "source": "https://flyrdm.com/wp-content/uploads/2023/05/RDM-TACP-Final-2021.pdf"
+ },
+ "ROC": {
+  "gates": 21,
+  "source": "https://en.wikipedia.org/wiki/Rochester_Monroe_County_Airport"
+ },
+ "SAV": {
+  "gates": 15,
+  "source": "https://www.wtoc.com/2026/05/07/savannahhilton-head-international-airport-terminal-concourse-expansion-nears-completion/"
+ },
+ "SBA": {
+  "gates": 5,
+  "source": "https://flysba.santabarbaraca.gov/sites/default/files/2025-02/1%20-%20Inventory.pdf"
+ },
+ "SBN": {
+  "gates": 9,
+  "source": "https://en.wikipedia.org/wiki/South_Bend_International_Airport"
+ },
+ "SDF": {
+  "gates": 25,
+  "source": "https://www.flylouisville.com/?p=238"
+ },
+ "SFB": {
+  "gates": 16,
+  "source": "https://airportimprovement.com/article/expansion-renovations-orlando-sanford-int-l-eliminate-pain-points-streamline-operations/"
+ },
+ "SGF": {
+  "gates": 10,
+  "source": "https://www.flyspringfield.com/resources/media/user/1747686324-02-SGF-Terminal-Inventory-FINAL.pdf"
+ },
+ "SRQ": {
+  "gates": 18,
+  "source": "https://en.wikipedia.org/wiki/Sarasota%E2%80%93Bradenton_International_Airport"
+ },
+ "STT": {
+  "gates": 11,
+  "source": "https://viport.com/cekastt"
+ },
+ "TUL": {
+  "gates": 22,
+  "source": "https://en.wikipedia.org/wiki/Tulsa_International_Airport"
+ },
+ "TUS": {
+  "gates": 20,
+  "source": "https://en.wikipedia.org/wiki/Tucson_International_Airport"
+ },
+ "TYS": {
+  "gates": 13,
+  "source": "https://flyknoxville.com/a-new-gate-coming-to-tys/"
+ }
+}
