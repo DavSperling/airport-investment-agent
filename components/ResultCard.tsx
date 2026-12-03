@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { CircleCheck, CircleMinus, Compass, List, OctagonAlert, Scale, TriangleAlert, Waypoints, type LucideIcon } from "lucide-react";
 import { AnimatedNumber } from "@/components/ui/animated-number";
+import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AirportMetrics, Constraint, Tier, ToolResult, Weights } from "@/lib/scoring/types";
@@ -161,6 +162,14 @@ type RankRow = { code: string; name: string; state: string; hub: string; tier: T
   altScores: { demandHeavy: number; saturationHeavy: number }; missing: string[]; landAlert: boolean;
   unmetDemand: { passengers: [number, number]; revenueUsd: [number, number]; flightsPerDay?: [number, number] }; constraints: Constraint[] };
 type Ranking = { weights: Weights; rows: RankRow[] };
+// One click sets an intention; the sliders under it fine-tune. The 3:1:1 profiles are the alternative weightings of the score.
+const PROFILES: { label: string; weights: Weights }[] = [
+  { label: "Balanced", weights: { demand: 1, saturation: 1, risk: 1 } },
+  { label: "Growth first", weights: { demand: 3, saturation: 1, risk: 1 } },
+  { label: "Full terminals first", weights: { demand: 1, saturation: 3, risk: 1 } },
+  { label: "Low risk first", weights: { demand: 1, saturation: 1, risk: 3 } },
+];
+
 function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
   const { code } = useAccess();
   const [data, setData] = useState(result.data as Ranking);
@@ -182,9 +191,10 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
     return () => clearTimeout(t);
   }, [weights, codes, code]);
 
+  const total = weights.demand + weights.saturation + weights.risk;
   const slider = (key: keyof Weights, label: string, hint: string) => (
     <div className="space-y-2">
-      <div className="flex justify-between text-sm"><label id={`w-${key}`} className="font-medium">{label}</label><span className="tabular-nums text-muted-foreground">{weights[key]}</span></div>
+      <div className="flex justify-between text-sm"><label id={`w-${key}`} className="font-medium">{label}</label><span className="tabular-nums text-muted-foreground">{total ? Math.round((100 * weights[key]) / total) : 0}%</span></div>
       <Slider aria-labelledby={`w-${key}`} min={0} max={10} step={1} value={[weights[key]]} onValueChange={(v) => setWeights((w) => ({ ...w, [key]: Array.isArray(v) ? v[0] : v }))} />
       <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
@@ -223,14 +233,21 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
       {more}
       {/* The sliders stay in view: re-ranking without the model is the point of the card. */}
       <div className="border-t pt-3">
-        <p className="mb-3 text-sm font-medium">Change the priorities</p>
+        <p className="text-sm font-medium">Change the priorities</p>
+        <p className="mt-1 text-xs text-muted-foreground">Pick what matters most to you, then adjust with the sliders if you wish. Each percentage is that criterion's share of the score.</p>
+        <div className="my-3 flex flex-wrap gap-2" role="group" aria-label="Priority profiles">
+          {PROFILES.map((p) => {
+            const on = (["demand", "saturation", "risk"] as const).every((k) => weights[k] === p.weights[k]);
+            return <Button key={p.label} type="button" size="sm" variant={on ? "default" : "outline"} aria-pressed={on} onClick={() => setWeights(p.weights)}>{p.label}</Button>;
+          })}
+        </div>
         <div className="grid gap-5 sm:grid-cols-3">
-          {slider("demand", "Demand", "Traffic, growth since 2019")}
-          {slider("saturation", "Passenger pressure", "Busy gates or full planes, passengers turned away")}
-          {slider("risk", "Low risk", "Several airlines, airfield not congested")}
+          {slider("demand", "Demand", "Traffic and growth since 2019. Raise it to favour large, growing markets.")}
+          {slider("saturation", "Passenger pressure", "Busy gates or full planes, passengers turned away. Raise it to favour terminals that are full today.")}
+          {slider("risk", "Low risk", "Several airlines, airfield not congested. Raise it to avoid depending on one airline.")}
         </div>
         <p className="mt-3 text-xs text-muted-foreground" role="status">
-          {failed ? "Could not recompute. Showing the previous ranking." : "Move a slider: the scores above are recomputed by code, with no call to the AI model. Labels do not change, only the order within each label."}
+          {failed ? "Could not recompute. Showing the previous ranking." : "The scores above are recomputed by code, with no call to the AI model. Labels do not change, only the order within each label."}
         </p>
       </div>
       <Disclosure label="Scores under other priorities">
