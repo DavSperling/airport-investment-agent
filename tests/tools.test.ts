@@ -4,7 +4,7 @@ import { runTool, toolDefinitions } from "../lib/agent/tools";
 // No network in tests: the live API "fails", so tools fall back to the preloaded snapshot.
 beforeAll(() => { vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); })); });
 
-type Rank = { rows: { code: string; tier: string; score: number }[] };
+type Rank = { rows: { code: string; tier: string; score: number; reason: string }[] };
 
 test("tool definitions are valid object schemas", () => {
   expect(toolDefinitions.map((t) => t.name)).toEqual(["list_airports", "get_airport_metrics", "get_route_breakdown", "score_airports"]);
@@ -50,4 +50,12 @@ test("Anchorage long-haul share depends on cargo", async () => {
 test("New England list contains the expected airports", async () => {
   const rows = (await runTool("list_airports", { states: ["CT", "ME", "MA", "NH", "RI", "VT"] })).data as { code: string }[];
   for (const c of ["BOS", "BDL", "PVD", "PWM", "HVN", "BTV", "MHT", "BGR"]) expect(rows.map((r) => r.code)).toContain(c);
+});
+test("each tier comes with a plain reason", async () => {
+  const { rows } = (await runTool("score_airports", { codes: ["SNA", "SFO", "PWM", "MHT"] })).data as Rank;
+  const reason = Object.fromEntries(rows.map((r) => [r.code, r.reason]));
+  expect(reason.SNA).toMatch(/cannot add passengers/);
+  expect(reason.SFO).toMatch(/750 ft/);
+  expect(reason.MHT).toMatch(/not growing/);
+  for (const r of rows) expect(r.reason.length).toBeGreaterThan(20);
 });

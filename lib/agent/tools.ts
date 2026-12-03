@@ -29,6 +29,21 @@ const TIER_LABEL: Record<Tier, string> = {
   no_need: "No clear need: traffic is not growing or capacity is available",
   blocked: "Blocked: a legal cap on passengers means a new terminal cannot add traffic",
 };
+/** One plain sentence saying why an airport landed in its tier. Built from the same facts the tier rule uses. */
+function tierReason(a: AirportMetrics, tier: Tier): string {
+  const full = `${Math.round(a.loadFactor * 100)}%`;
+  const since2019 = a.growthVs2019 === null ? "no 2019 baseline" : `${a.growthVs2019 >= 0 ? "+" : ""}${Math.round(a.growthVs2019 * 100)}% since 2019`;
+  const note = (...types: string[]) => a.constraints.find((c) => types.includes(c.type))?.note ?? "";
+  switch (tier) {
+    case "blocked": return `${note("passenger_cap")} A new terminal cannot add passengers.`;
+    case "airfield_or_slots": return `${note("slots", "runway")} More flights are not possible: growth would come from larger aircraft and commercial revenue.`;
+    case "candidate": return `Traffic is growing (${since2019}), planes are ${full} full, and no legal, slot or runway limit is recorded.`;
+    case "no_need": return (a.growth12m ?? 0) > 0 || (a.growthVs2019 ?? 0) > 0
+      ? `No sign of saturation: planes are ${full} full, under the ${THRESHOLDS.loadFactor * 100}% mark.`
+      : `Traffic is not growing (${since2019}).`;
+  }
+}
+
 const TIER_ORDER: Tier[] = ["candidate", "airfield_or_slots", "no_need", "blocked"];
 
 const listAirportsTool = {
@@ -151,7 +166,7 @@ const scoreTool = {
     const rows = resolve([...new Set(i.codes)]).map((a) => {
       const s = scoreAirport(a, distributions, w), tier = tierOf(a, distributions);
       return {
-        code: a.code, name: a.name, state: a.state, hub: a.hub, tier, tierLabel: TIER_LABEL[tier],
+        code: a.code, name: a.name, state: a.state, hub: a.hub, tier, tierLabel: TIER_LABEL[tier], reason: tierReason(a, tier),
         score: s.score, altScores: { demandHeavy: s.altScores[0], saturationHeavy: s.altScores[1] }, subScores: s.subScores, missing: s.missing,
         congestion: congestionLevel(a, distributions), landAlert: landAlert(a, distributions),
         unmetDemand: unmetDemand(getRoutes(a.code)), constraints: a.constraints, gates: a.gates,

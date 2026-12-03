@@ -56,6 +56,8 @@ function Trace({ message }: { message: ChatMessage }) {
 function Assistant({ message, streaming, last }: { message: ChatMessage; streaming: boolean; last: boolean }) {
   const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
   const [speaking, setSpeaking] = useState(false);
+  // A list of airports is usually just the agent's first step towards a ranking: show it only when it is the answer itself.
+  const visible = message.results.some((r) => r.kind !== "airport_list") ? message.results.filter((r) => r.kind !== "airport_list") : message.results;
   useEffect(() => () => { if (typeof window !== "undefined") window.speechSynthesis?.cancel(); }, []);
   const toggleSpeech = () => {
     window.speechSynthesis.cancel(); // stops this answer, or any other one still being read
@@ -79,7 +81,7 @@ function Assistant({ message, streaming, last }: { message: ChatMessage; streami
       )}
       {message.error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{message.error}</p>}
             {/* Tables appear once the answer is complete, so nothing moves under the reader while the text streams. */}
-      {!streaming && message.results.map((r, i) => <ResultCard key={i} result={r} defaultOpen={last && i === message.results.length - 1} />)}
+      {!streaming && visible.map((r, i) => <ResultCard key={i} result={r} defaultOpen={last && i === visible.length - 1} />)}
       {!streaming && (
         <div className="flex flex-wrap items-center gap-4">
           <Trace message={message} />
