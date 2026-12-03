@@ -68,6 +68,8 @@ Each indicator is a percentile among **all US airports of the same hub size**, s
 - Unmet demand: passengers turned away, estimated per route from load factors with Belobaba's spill model, given as a range and as equivalent flights (each route converted at its own passengers per flight).
 - Land pressure: passengers per acre in the top quarter of large and medium hubs raises a "tight site" alert, shown but not scored.
 
+**Payback.** Profitability needs figures only the investor knows, so the agent asks for them (gates added, cost per gate, revenue kept per additional passenger), one question at a time with typical values to click, and never picks them silently. Code then computes a simple payback over 40 years: passengers gained each year are those turned away today plus demand growth since, capped by what the new gates can board; payback is the first year cumulative revenue covers the build cost. The tier still comes first: under a legal passenger cap the answer is "never", whatever the inputs.
+
 ## 5. Where and how AI is used
 
 | Step | Who does it |
@@ -75,9 +77,10 @@ Each indicator is a percentile among **all US airports of the same hub size**, s
 | Understand the question, map names to airport codes, choose and combine tools | Claude |
 | Fetch data, compute every figure, tier and rank | Code |
 | Explain the result, the binding constraint and the limits | Claude, restricted to figures present in tool results |
+| Ask the analyst for a missing project figure | Claude decides when; the question and its answers are a tool call, validated like any other |
 | Re-rank when the analyst changes weights | Code only |
 
-The four tools are shaped by capability, not by the four example questions, so the agent can combine them on questions it was not built around.
+The five data tools are shaped by capability, not by the four example questions, so the agent can combine them on questions it was not built around.
 
 **Voice** uses the browser's Web Speech API for dictation and read-aloud: no key and no extra service, which fits a one-day build. Recognition quality depends on the browser.
 
@@ -90,8 +93,8 @@ The four tools are shaped by capability, not by the four example questions, so t
 
 ## 7. Evaluation
 
-- `npm test`: 34 unit tests on scoring, tools, the data fallback and the access check.
-- `npm run eval`: the real agent on ten questions, half outside the brief. Code checks that the expected tools were called and that every figure in the answer traces to a tool result; a second model call grades faithfulness and stated uncertainty. Current result: 10 of 10 pass; the judge's criticisms are in `evals/REPORT.md`, unedited.
+- `npm test`: 44 unit tests on scoring, payback, tools, the data fallback and the access check.
+- `npm run eval`: the real agent on twelve questions, most outside the brief, including one that checks it asks for project figures before assuming them. Code checks that the expected tools were called and that every figure in the answer traces to a tool result; a second model call grades faithfulness and stated uncertainty. Current result: 12 of 12 pass; the judge's criticisms are in `evals/REPORT.md`, unedited.
 
 ## 8. Assumptions and limits
 
@@ -100,8 +103,9 @@ The four tools are shaped by capability, not by the four example questions, so t
 - Delay data covers domestic flights of US reporting carriers only; passenger figures are departing passengers.
 - Unmet demand is an order of magnitude. Its flight figure is an equivalent, not a forecast: airlines can also meet demand with larger aircraft.
 - Land area is the whole property, runways included.
-- This is a screen, not a valuation: no construction cost, lease terms or fares.
+- The payback is a simple one: no operating cost, financing, construction period or ramp-up, so a real payback comes later. It assumes the existing terminal is full, which holds for candidates and is a ceiling elsewhere. Its typical values (cost per gate, revenue per passenger, 2.5% growth) are indicative figures from public announcements and FAA data.
+- This is a screen, not a valuation: no lease terms, fares or rate of return.
 
 ## 9. Next steps
 
-Gate counts for more airports; FAA traffic forecasts against capacity; a cost and payback model; a dedicated speech stack (for example Deepgram for recognition and ElevenLabs for synthesis) for a hands-free conversation.
+Gate counts for more airports; FAA traffic forecasts per airport in place of a single growth rate; operating costs and financing in the payback; a dedicated speech stack (for example Deepgram for recognition and ElevenLabs for synthesis) for a hands-free conversation.

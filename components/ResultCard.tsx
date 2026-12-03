@@ -1,104 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Slider } from "@/components/ui/slider";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AirportMetrics, Constraint, Tier, ToolResult, Weights } from "@/lib/scoring/types";
 import { useAccess } from "./AccessGate";
-
-const int = (n: number | null | undefined) => (n == null ? "n/a" : Math.round(n).toLocaleString("en-US"));
-const pct = (n: number | null | undefined, digits = 1) => (n == null ? "n/a" : `${(n * 100).toFixed(digits)}%`);
-const signed = (n: number | null | undefined) => (n == null ? "n/a" : `${n >= 0 ? "+" : ""}${(n * 100).toFixed(0)}%`);
-const millions = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(Math.round(n)));
-const perDay = (n: number) => (n >= 10 ? String(Math.round(n)) : n.toFixed(1));
-const num = "text-right tabular-nums";
-/** FAA names are upper case ("PORTLAND INTL JETPORT"); show them in title case. */
-const Name = ({ children }: { children: string }) => <span className="capitalize text-muted-foreground">{children.toLowerCase()}</span>;
-
-function Disclosure({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <Collapsible className="border-t pt-3">
-      <CollapsibleTrigger className="group flex w-full items-center justify-between text-sm font-medium text-muted-foreground hover:text-foreground">
-        {label}
-        <ChevronDown className="size-4 transition-transform group-data-[panel-open]:rotate-180" aria-hidden />
-      </CollapsibleTrigger>
-      <CollapsibleContent><div className="pt-3">{children}</div></CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function Assumptions({ result }: { result: ToolResult }) {
-  return (
-    <Disclosure label="Assumptions, limits and sources">
-      <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
-        {result.assumptions.map((a) => <li key={a}>{a}</li>)}
-      </ul>
-      <p className="mt-3 text-xs text-muted-foreground"><span className="font-medium">Data period:</span> {result.data_as_of}</p>
-      <p className="mt-1 text-xs text-muted-foreground"><span className="font-medium">Sources:</span> {result.sources.join("; ")}</p>
-    </Disclosure>
-  );
-}
-
-function Shell({ title, description, howToRead, result, open, children }: { title: string; description?: string; howToRead: string; result: ToolResult; open: boolean; children: React.ReactNode }) {
-  const [initiallyOpen] = useState(open); // a card keeps the state it was shown with once newer answers arrive
-  return (
-    <Collapsible defaultOpen={initiallyOpen}>
-      <Card className="gap-0 py-0">
-        <CollapsibleTrigger className="group flex w-full items-center justify-between gap-4 rounded-xl px-5 py-3 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-          <span>
-            <span className="block text-sm font-semibold">{title}</span>
-            {description && <span className="block text-xs text-muted-foreground">{description}</span>}
-          </span>
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180" aria-hidden />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <CardContent className="space-y-4 border-t px-5 py-4">
-            <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">How to read this. </span>{howToRead}</p>
-            {children}
-            <Assumptions result={result} />
-          </CardContent>
-        </CollapsibleContent>
-      </Card>
-    </Collapsible>
-  );
-}
-
-/** Shows the first rows of a long list, with a button for the rest. */
-function useCap<T>(rows: T[], limit = 6): [T[], React.ReactNode] {
-  const [all, setAll] = useState(false);
-  if (rows.length <= limit) return [rows, null];
-  return [all ? rows : rows.slice(0, limit), (
-    <button key="more" type="button" onClick={() => setAll((v) => !v)} className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground">
-      {all ? "Show fewer" : `Show all ${rows.length}`}
-    </button>
-  )];
-}
-
-/** A 0-100 bar. `alert` colours it when a high value is bad news. */
-function Bar({ value, alert = false, label }: { value: number; alert?: boolean; label: string }) {
-  return (
-    <div className="h-2 w-full rounded-full bg-muted" role="img" aria-label={label}>
-      <div className={`h-2 rounded-full ${alert ? "bg-amber-500" : "bg-foreground/70"}`} style={{ width: `${Math.max(2, Math.min(100, value))}%` }} />
-    </div>
-  );
-}
-
-function ConstraintList({ items }: { items: Constraint[] }) {
-  if (!items.length) return <span className="text-muted-foreground">None recorded</span>;
-  return (
-    <ul className="space-y-1">
-      {items.map((c) => (
-        <li key={c.type + c.note}>
-          {c.note}{" "}
-          <a href={c.source} target="_blank" rel="noreferrer" className="underline underline-offset-2">source</a>
-        </li>
-      ))}
-    </ul>
-  );
-}
+import { Bar, ConstraintList, Disclosure, int, millions, Name, num, pct, perDay, Shell, signed, Stat, TIER, useCap } from "./card-parts";
+import { PaybackCard } from "./PaybackCard";
 
 // ---------- airport_list ----------
 type ListRow = { code: string; name: string; state: string; hub: string; passengers12m: number; growthVs2019: number | null; loadFactor: number };
@@ -214,16 +123,6 @@ type Shares = { all_flights: number | null; passenger_only: number | null };
 type Breakdown = { code: string; name: string; group_by: string; include_cargo: boolean; total_departures: number; groups: Group[]; groups_total: number;
   long_haul_share: { over_4000_km: Shares; over_3000_miles: Shares }; international_share: Shares };
 
-function Stat({ label, value, note }: { label: string; value: string; note: string }) {
-  return (
-    <div className="rounded-lg border p-3">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="text-2xl font-semibold tabular-nums">{value}</div>
-      <div className="text-xs text-muted-foreground">{note}</div>
-    </div>
-  );
-}
-
 function RouteBreakdown({ result, open }: { result: ToolResult; open: boolean }) {
   const d = result.data as Breakdown;
   const [shown, more] = useCap(d.groups);
@@ -263,11 +162,6 @@ type RankRow = { code: string; name: string; state: string; hub: string; tier: T
   altScores: { demandHeavy: number; saturationHeavy: number }; missing: string[]; landAlert: boolean;
   unmetDemand: { passengers: [number, number]; revenueUsd: [number, number]; flightsPerDay?: [number, number] }; constraints: Constraint[] };
 type Ranking = { weights: Weights; rows: RankRow[] };
-const TIER: Record<Tier, { label: string; variant: "default" | "secondary" | "outline" | "destructive" }> = {
-  candidate: { label: "Worth a closer look", variant: "default" }, airfield_or_slots: { label: "Limited by runways or slots", variant: "secondary" },
-  no_need: { label: "No clear need today", variant: "outline" }, blocked: { label: "Blocked by a legal cap", variant: "destructive" },
-};
-
 function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
   const { code } = useAccess();
   const [data, setData] = useState(result.data as Ranking);
@@ -355,5 +249,6 @@ export function ResultCard({ result, defaultOpen }: { result: ToolResult; defaul
     case "metrics": return <Metrics result={result} open={defaultOpen} />;
     case "route_breakdown": return <RouteBreakdown result={result} open={defaultOpen} />;
     case "ranking": return <RankingCard result={result} open={defaultOpen} />;
+    case "payback": return <PaybackCard result={result} open={defaultOpen} />;
   }
 }

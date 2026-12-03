@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { latestTraffic } from "../data/live";
 import { distributions, getAirport, getRoutes, listAirports, meta } from "../data/store";
+import { estimatePayback, HORIZON_YEARS, TYPICAL } from "../scoring/payback";
 import { breakdownRoutes, longHaulShare } from "../scoring/routes";
 import { congestionLevel, DEFAULT_WEIGHTS, indicatorPercentile, indicatorValue, landAlert, scoreAirport, THRESHOLDS, tierOf, unmetDemand } from "../scoring/score";
 import type { AirportMetrics, Tier, ToolResult } from "../scoring/types";
@@ -190,10 +191,79 @@ const scoreTool = {
   },
 };
 
-const TOOLS = [listAirportsTool, metricsTool, routesTool, scoreTool];
+const TIER_CAVEAT: Record<Tier, string> = {
+  candidate: "The screen rates this airport a candidate, so the assumption that growth needs new gates is reasonable here.",
+  no_need: "The screen sees no clear need at this airport: existing gates may absorb the growth, so read this result as a ceiling.",
+  airfield_or_slots: "Flights are capped at this airport: these passengers can only come from larger aircraft on existing flights, so read this result as a ceiling.",
+  blocked: "A legal cap on passengers applies: no passenger can be added, so the project cannot pay back on traffic.",
+};
+
+const paybackTool = {
+  name: "estimate_payback",
+  description: "Simple payback screen for adding gates at one airport: project cost, passengers gained year by year, and the year the cost is earned back, as a low-high range over 40 years. It needs three figures only the investor knows: gates added, cost per gate, and revenue kept per additional passenger. Any figure left out is replaced by a typical value and reported as assumed. Not a valuation: no operating cost, financing or construction period.",
+  schema: z.object({
+    code,
+    gates_added: z.number().int().min(1).max(100).optional().describe("Gates the project adds"),
+    cost_per_gate_usd_millions: z.number().min(1).max(1000).optional().describe("Build cost per gate, in millions of US dollars"),
+    revenue_per_passenger_usd: z.number().min(0.5).max(200).optional().describe("Revenue the investor keeps per additional departing passenger, in US dollars"),
+    annual_growth_pct: z.number().min(0).max(15).optional().describe("Assumed yearly growth of passenger demand, in percent. Leave out unless the user gives one."),
+  }),
+  async run(i: { code: string; gates_added?: number; cost_per_gate_usd_millions?: number; revenue_per_passenger_usd?: number; annual_growth_pct?: number }): Promise<ToolResult> {
+    const [a] = resolve([i.code]);
+    const tier = tierOf(a, distributions);
+    const unmet = unmetDemand(getRoutes(a.code));
+    const ownPerGate = indicatorValue(a, "paxPerGate");
+    const inputs = {
+      gatesAdded: i.gates_added ?? TYPICAL.gatesAdded,
+      costPerGateUsd: i.cost_per_gate_usd_millions !== undefined ? i.cost_per_gate_usd_millions * 1e6 : TYPICAL.costPerGateUsd,
+      revenuePerPassengerUsd: i.revenue_per_passenger_usd ?? TYPICAL.revenuePerPassengerUsd,
+      annualGrowthPct: i.annual_growth_pct ?? TYPICAL.annualGrowthPct,
+    };
+    const assumed = [
+      ...(i.gates_added === undefined ? ["gatesAdded"] : []), ...(i.cost_per_gate_usd_millions === undefined ? ["costPerGateUsd"] : []),
+      ...(i.revenue_per_passenger_usd === undefined ? ["revenuePerPassengerUsd"] : []), ...(i.annual_growth_pct === undefined ? ["annualGrowthPct"] : []),
+    ];
+    const capacityPerGate = Math.round(ownPerGate ?? THRESHOLDS.enplanementsPerGate);
+    const result = estimatePayback({ tier, enplanementsNow: a.passengers12m, unmetNow: [unmet.passengers[0], unmet.passengers[1]], capacityPerGate, ...inputs });
+    return {
+      kind: "payback",
+      data: {
+        code: a.code, name: a.name, tier, reason: tierReason(a, tier), caveat: TIER_CAVEAT[tier],
+        inputs, assumed, capacityPerGate, capacityBasis: ownPerGate ? "airport" : "benchmark", horizonYears: HORIZON_YEARS,
+        enplanementsNow: a.passengers12m, unmetNow: unmet.passengers, ...result,
+      },
+      assumptions: [
+        "Simple payback: the first year in which the cumulative revenue from passengers gained covers the build cost. Operating costs, financing, the construction period and ramp-up are left out, so a real payback comes later.",
+        "Passengers gained in a year are those turned away today plus the growth in demand since, up to what the new gates can board. This assumes the existing terminal is full, so that all growth needs the new gates.",
+        ownPerGate
+          ? `A new gate is assumed to board as many passengers as an existing one at this airport: about ${capacityPerGate.toLocaleString("en-US")} a year.`
+          : `No gate count is on file for this airport, so a new gate is assumed to board ${capacityPerGate.toLocaleString("en-US")} passengers a year (a planning-guide example, low for large hubs).`,
+        assumed.length
+          ? `Typical values were used for: ${assumed.join(", ")}. They are indicative, not quotes: cost per gate from public project announcements (about $20M to $130M), about $20 of volume-driven airport revenue per passenger, growth from FAA forecasts for large hubs.`
+          : "Every input was given by the user; no typical value was used.",
+        TIER_CAVEAT[tier],
+        `The range comes from the low and high estimates of passengers turned away today. "Not within ${HORIZON_YEARS} years" means the cost is not earned back inside a typical concession term.`,
+      ],
+      data_as_of: `traffic and routes ${meta.traffic_window}`,
+      sources: [SOURCES.traffic, SOURCES.routes, SOURCES.manual, "Typical values: public project announcements, FAA airport financial reports, FAA Terminal Area Forecast"],
+    };
+  },
+};
+
+/** Not a data tool: the agent uses it to ask the user for a figure only they know. The loop shows the question and stops. */
+export const ASK_USER = {
+  name: "ask_user",
+  description: "Ask the user one short question when a figure only they know is missing, for example the cost per gate of their project. The interface shows the question with clickable answers. Call it alone, never together with another tool, then stop: the user's answer arrives as their next message. Always include an option that lets the user skip, such as 'Use typical values'.",
+  schema: z.object({
+    question: z.string().min(5).max(300),
+    options: z.array(z.string().min(1).max(60)).min(2).max(5).describe("Short answers to click, phrased as the user would say them, for example '8 gates'"),
+  }),
+};
+
+const TOOLS = [listAirportsTool, metricsTool, routesTool, scoreTool, paybackTool];
 
 /** Tool definitions in the shape the Claude Messages API expects. */
-export const toolDefinitions = TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: z.toJSONSchema(t.schema) as { type: "object"; [k: string]: unknown } }));
+export const toolDefinitions = [...TOOLS, ASK_USER].map((t) => ({ name: t.name, description: t.description, input_schema: z.toJSONSchema(t.schema) as { type: "object"; [k: string]: unknown } }));
 
 /** Validates the model's input against the tool schema, then runs the tool. Throws a readable Error on bad input. */
 export async function runTool(name: string, rawInput: unknown): Promise<ToolResult> {

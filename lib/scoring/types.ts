@@ -32,6 +32,6 @@ export interface RouteRow {
 }
 
 export interface ToolResult<T = unknown> {
-  kind: "airport_list" | "metrics" | "route_breakdown" | "ranking";
+  kind: "airport_list" | "metrics" | "route_breakdown" | "ranking" | "payback";
   data: T; assumptions: string[]; data_as_of: string; sources: string[];
 }

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { runAgent } from "../lib/agent/loop";
 import type { ToolResult } from "../lib/scoring/types";
 
-type Question = { id: string; turns: string[]; tools: string[]; mustMention?: string[]; mustDecline?: boolean; mustStateLimit?: boolean };
+type Question = { id: string; turns: string[]; tools: string[]; firstTurnTools?: string[]; mustMention?: string[]; mustDecline?: boolean; mustStateLimit?: boolean };
 const questions = JSON.parse(readFileSync("evals/questions.json", "utf8")) as Question[];
 
 /** Every number in s. Thousands separators are removed only in prose: in JSON a comma separates two values. */
@@ -62,6 +62,7 @@ async function main() {
     const history: { role: "user" | "assistant"; content: string }[] = [];
     let text = "", called: string[] = [], results: ToolResult[] = [], errors: string[] = [], seconds = 0;
     const seen: ToolResult[] = []; // a follow-up may reuse figures obtained in an earlier turn
+    let firstTurnCalled: string[] | null = null;
     for (const turn of q.turns) { // earlier turns set up the conversation; the last one is graded
       history.push({ role: "user", content: turn });
       text = ""; called = []; results = []; errors = [];
@@ -70,8 +71,10 @@ async function main() {
         if (e.type === "text") text += e.delta;
         else if (e.type === "tool_call") { called.push(e.name); text = ""; } // same rule as the interface: only the final text is the answer
         else if (e.type === "tool_result") { results.push(e.result); seen.push(e.result); }
+        else if (e.type === "question") text = e.question; // the agent asked the user for a figure
         else if (e.type === "error" || e.type === "tool_error") errors.push(e.message);
       });
+      firstTurnCalled ??= [...called];
       seconds = (Date.now() - t0) / 1000;
       history.push({ role: "assistant", content: text || "(no answer)" });
     }
@@ -81,6 +84,7 @@ async function main() {
       ["tools", q.tools.every((t) => called.includes(t))],
       ["numbers traced", untraced.length === 0],
       ["no error", errors.length === 0],
+      ...(q.firstTurnTools ? [["asks before assuming", q.firstTurnTools.every((t) => firstTurnCalled!.includes(t)) && !firstTurnCalled!.includes("estimate_payback")] as [string, boolean]] : []),
       ...(q.mustMention ? [["mentions " + q.mustMention.join(","), q.mustMention.every((m) => text.includes(m))] as [string, boolean]] : []),
       ...(q.mustDecline ? [["declines", Boolean(j?.declined_out_of_scope) && called.every((t) => t === "list_airports")] as [string, boolean]] : []),
       ...(q.mustStateLimit ? [["states limit", Boolean(j?.stated_limit)] as [string, boolean]] : []),

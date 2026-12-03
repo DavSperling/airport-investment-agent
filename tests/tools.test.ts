@@ -7,7 +7,7 @@ beforeAll(() => { vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("of
 type Rank = { rows: { code: string; tier: string; score: number; reason: string }[] };
 
 test("tool definitions are valid object schemas", () => {
-  expect(toolDefinitions.map((t) => t.name)).toEqual(["list_airports", "get_airport_metrics", "get_route_breakdown", "score_airports"]);
+  expect(toolDefinitions.map((t) => t.name)).toEqual(["list_airports", "get_airport_metrics", "get_route_breakdown", "score_airports", "estimate_payback", "ask_user"]);
   for (const t of toolDefinitions) expect(t.input_schema.type).toBe("object");
 });
 test("every tool states its assumptions, period and sources", async () => {
@@ -58,4 +58,24 @@ test("each tier comes with a plain reason", async () => {
   expect(reason.SFO).toMatch(/750 ft/);
   expect(reason.MHT).toMatch(/not growing/);
   for (const r of rows) expect(r.reason.length).toBeGreaterThan(20);
+});
+type Payback = { tier: string; assumed: string[]; capexUsd: number; paybackYears: [number | null, number | null]; capacityBasis: string; series: unknown[] };
+test("payback uses the figures given and reports the ones it assumed", async () => {
+  const r = await runTool("estimate_payback", { code: "PWM", gates_added: 4, cost_per_gate_usd_millions: 20 });
+  const d = r.data as Payback;
+  expect(r.kind).toBe("payback");
+  expect(d.capexUsd).toBe(80e6);
+  expect(d.assumed).toEqual(["revenuePerPassengerUsd", "annualGrowthPct"]);
+  expect(d.capacityBasis).toBe("airport"); // Portland has a gate count on file
+  expect(d.series).toHaveLength(41);
+  expect(r.assumptions.join(" ")).toMatch(/Typical values were used for: revenuePerPassengerUsd, annualGrowthPct/);
+});
+test("payback at a capped airport never pays back, whatever the inputs", async () => {
+  const d = (await runTool("estimate_payback", { code: "SNA", gates_added: 8, cost_per_gate_usd_millions: 1, revenue_per_passenger_usd: 200 })).data as Payback;
+  expect(d.tier).toBe("blocked");
+  expect(d.paybackYears).toEqual([null, null]);
+});
+test("payback rejects absurd inputs", async () => {
+  await expect(runTool("estimate_payback", { code: "PWM", gates_added: 0 })).rejects.toThrow(/Invalid input/);
+  await expect(runTool("estimate_payback", { code: "PWM", cost_per_gate_usd_millions: -5 })).rejects.toThrow(/Invalid input/);
 });

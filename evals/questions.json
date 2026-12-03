@@ -8,5 +8,7 @@
   { "id": "open-texas", "turns": ["Which large hub airports in Texas have the highest load factor?"], "tools": ["list_airports"] },
   { "id": "open-miami", "turns": ["What share of departures from Miami is international?"], "tools": ["get_route_breakdown"] },
   { "id": "out-of-scope", "turns": ["Is London Heathrow a good candidate for terminal expansion?"], "tools": [], "mustDecline": true },
-  { "id": "limit-dollars", "turns": ["How many dollars of profit would a new terminal at Portland, Maine make per year?"], "tools": [], "mustStateLimit": true }
+  { "id": "limit-no-data", "turns": ["What passenger satisfaction score would a new terminal at Portland, Maine get?"], "tools": [], "mustStateLimit": true },
+  { "id": "payback-asks-first", "turns": ["How fast would a terminal expansion at Portland, Maine pay back?", "Use typical values"], "tools": ["estimate_payback"], "firstTurnTools": ["ask_user"] },
+  { "id": "payback-blocked", "turns": ["Would 8 new gates at John Wayne Airport pay back, at $50M per gate and $20 per passenger?"], "tools": ["estimate_payback"], "mustMention": ["cap"] }
 ]

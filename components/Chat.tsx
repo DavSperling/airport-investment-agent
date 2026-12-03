@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import { Streamdown } from "streamdown";
 import { ArrowUp, ChevronDown, Mic, Plus, Square, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TextShimmer } from "@/components/ui/text-shimmer";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useAccess } from "./AccessGate";
 import { ResultCard } from "./ResultCard";
@@ -18,6 +19,7 @@ const EXAMPLES = [
 const TOOL_LABEL: Record<string, string> = {
   list_airports: "Listed airports", get_airport_metrics: "Read airport indicators",
   get_route_breakdown: "Broke down routes", score_airports: "Ran the investment screen",
+  estimate_payback: "Estimated the payback", ask_user: "Asked you for a figure",
 };
 
 // Browser speech APIs: Chrome, Edge and Safari have recognition; all current browsers have synthesis.
@@ -53,11 +55,14 @@ function Trace({ message }: { message: ChatMessage }) {
   );
 }
 
-function Assistant({ message, streaming, last }: { message: ChatMessage; streaming: boolean; last: boolean }) {
+function Assistant({ message, streaming, last, asking }: { message: ChatMessage; streaming: boolean; last: boolean; asking: boolean }) {
   const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
   const [speaking, setSpeaking] = useState(false);
   // A list of airports is usually just the agent's first step towards a ranking: show it only when it is the answer itself.
   const visible = message.results.some((r) => r.kind !== "airport_list") ? message.results.filter((r) => r.kind !== "airport_list") : message.results;
+  // Open the table that answers the question: the payback estimate when there is one, otherwise the last one.
+  const paybackAt = visible.findIndex((r) => r.kind === "payback");
+  const openIndex = paybackAt >= 0 ? paybackAt : visible.length - 1;
   useEffect(() => () => { if (typeof window !== "undefined") window.speechSynthesis?.cancel(); }, []);
   const toggleSpeech = () => {
     window.speechSynthesis.cancel(); // stops this answer, or any other one still being read
@@ -70,22 +75,23 @@ function Assistant({ message, streaming, last }: { message: ChatMessage; streami
   return (
     <div className="space-y-4">
       {streaming && !message.text && (
-        <p className="text-sm text-muted-foreground" role="status">
-          {message.trace.length ? `${TOOL_LABEL[message.trace[message.trace.length - 1].name] ?? "Working"}…` : "Thinking…"}
+        <p className="text-sm" role="status">
+          <TextShimmer duration={2}>{message.trace.length ? `${TOOL_LABEL[message.trace[message.trace.length - 1].name] ?? "Working"}…` : "Thinking…"}</TextShimmer>
         </p>
       )}
-      {message.text && (
+      {asking && <p className="text-sm text-muted-foreground">I need one figure from you to go on. The question is just below, above the message box.</p>}
+      {message.text && !asking && (
         <div className="space-y-3 text-[15px] leading-relaxed [&_a]:underline [&_code]:font-mono [&_code]:text-sm [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:pl-5">
-          <ReactMarkdown>{message.text}</ReactMarkdown>
+          <Streamdown animated isAnimating={streaming}>{message.text}</Streamdown>
         </div>
       )}
       {message.error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{message.error}</p>}
             {/* Tables appear once the answer is complete, so nothing moves under the reader while the text streams. */}
-      {!streaming && visible.map((r, i) => <ResultCard key={i} result={r} defaultOpen={last && i === visible.length - 1} />)}
+      {!streaming && visible.map((r, i) => <ResultCard key={i} result={r} defaultOpen={last && i === openIndex} />)}
       {!streaming && (
         <div className="flex flex-wrap items-center gap-4">
           <Trace message={message} />
-          {canSpeak && message.text && (
+          {canSpeak && message.text && !asking && (
             <button type="button" aria-pressed={speaking} onClick={toggleSpeech} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
               {speaking ? <><Square className="size-3" aria-hidden /> Stop reading</> : <><Volume2 className="size-3" aria-hidden /> Read aloud</>}
             </button>
@@ -127,6 +133,10 @@ export function Chat({ scope }: { scope: string }) {
     recognition.current = r; setListening(true); r.start();
   };
 
+  // A question from the agent waits for an answer: it is shown docked above the message box, with answers to click.
+  const lastMessage = messages[messages.length - 1];
+  const pending = !busy && lastMessage?.role === "assistant" && lastMessage.options?.length ? lastMessage : null;
+
   const newChat = () => { window.speechSynthesis?.cancel(); reset(); setDraft(""); window.scrollTo({ top: 0 }); };
 
   return (
@@ -158,15 +168,25 @@ export function Chat({ scope }: { scope: string }) {
         {messages.map((m, i) => m.role === "user"
           ? <div key={i} ref={i === messages.length - 2 ? lastQuestion : undefined} className="flex scroll-mt-20 justify-end"><p className="max-w-[85%] rounded-2xl bg-primary px-4 py-2.5 text-[15px] whitespace-pre-wrap text-primary-foreground">{m.text}</p></div>
           // The newest answer reserves most of a screen, so its question can sit at the top before the text arrives.
-          : <div key={i} className={i === messages.length - 1 ? "min-h-[calc(100dvh-16rem)]" : undefined}><Assistant message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} /></div>)}
+          : <div key={i} className={i === messages.length - 1 ? "min-h-[calc(100dvh-16rem)]" : undefined}><Assistant message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} asking={pending === m} /></div>)}
       </div>
 
       <form className="sticky bottom-0 bg-background pt-2 pb-4" onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
+        {pending && (
+          <section aria-labelledby="pending-question" className="mb-2 rounded-2xl border bg-card p-4 shadow-sm">
+            <h2 id="pending-question" className="text-[15px] font-medium">{pending.text}</h2>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2" role="group" aria-label="Suggested answers">
+              {pending.options!.map((o) => (
+                <Button key={o} type="button" variant={/typical/i.test(o) ? "secondary" : "outline"} className="h-auto justify-start py-2 text-left whitespace-normal" onClick={() => submit(o)}>{o}</Button>
+              ))}
+            </div>
+          </section>
+        )}
         <div className="flex items-end gap-2 rounded-2xl border bg-card p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring">
           <label htmlFor="question" className="sr-only">Your question</label>
           <textarea id="question" rows={1} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={4000}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }}
-            placeholder="Ask about US airports"
+            placeholder={pending ? "Or type your own figure" : "Ask about US airports"}
             className="max-h-40 min-h-10 flex-1 resize-none [field-sizing:content] bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground" />
           {canListen && (
             <Button type="button" size="icon" variant={listening ? "default" : "ghost"} onClick={toggleMic} aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate your question"}>

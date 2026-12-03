@@ -2,13 +2,14 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ToolResult } from "../scoring/types";
 import { SYSTEM_PROMPT } from "./prompt";
-import { runTool, toolDefinitions } from "./tools";
+import { ASK_USER, runTool, toolDefinitions } from "./tools";
 
 export type AgentEvent =
   | { type: "text"; delta: string }
   | { type: "tool_call"; name: string; input: unknown }
   | { type: "tool_result"; name: string; result: ToolResult }
   | { type: "tool_error"; name: string; message: string }
+  | { type: "question"; question: string; options: string[] }
   | { type: "error"; message: string }
   | { type: "done" };
 
@@ -35,9 +36,14 @@ export async function runAgent(history: Anthropic.MessageParam[], emit: (e: Agen
     if (toolUses.length === 0) break;
 
     messages.push({ role: "assistant", content: message.content });
+    let question: { question: string; options: string[] } | null = null;
     const results: Anthropic.ToolResultBlockParam[] = await Promise.all(toolUses.map(async (t) => {
       emit({ type: "tool_call", name: t.name, input: t.input });
       try {
+        if (t.name === ASK_USER.name) {
+          question = ASK_USER.schema.parse(t.input); // an invalid question goes back to Claude as an error, like any tool
+          return { type: "tool_result" as const, tool_use_id: t.id, content: "Question shown to the user." };
+        }
         const result = await runTool(t.name, t.input);
         emit({ type: "tool_result", name: t.name, result });
         return { type: "tool_result" as const, tool_use_id: t.id, content: JSON.stringify(result) };
@@ -47,6 +53,8 @@ export async function runAgent(history: Anthropic.MessageParam[], emit: (e: Agen
         return { type: "tool_result" as const, tool_use_id: t.id, content: message, is_error: true };
       }
     }));
+    // A question to the user ends the turn: the answer comes back as the next message of the conversation.
+    if (question) { emit({ type: "question", ...(question as { question: string; options: string[] }) }); break; }
     messages.push({ role: "user", content: results }); // all results of a turn go back in one message
 
     if (turn === MAX_TURNS - 1) emit({ type: "error", message: "Stopped after the maximum number of tool rounds." });

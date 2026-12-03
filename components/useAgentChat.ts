@@ -3,13 +3,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ToolResult } from "@/lib/scoring/types";
 
 export interface TraceStep { name: string; input: unknown; error?: string }
-export interface ChatMessage { role: "user" | "assistant"; text: string; results: ToolResult[]; trace: TraceStep[]; error?: string }
+export interface ChatMessage { role: "user" | "assistant"; text: string; results: ToolResult[]; trace: TraceStep[]; error?: string; options?: string[] }
 
 type Event =
   | { type: "text"; delta: string }
   | { type: "tool_call"; name: string; input: unknown }
   | { type: "tool_result"; name: string; result: ToolResult }
   | { type: "tool_error"; name: string; message: string }
+  | { type: "question"; question: string; options: string[] }
   | { type: "error"; message: string }
   | { type: "done" };
 
@@ -68,6 +69,8 @@ export function useAgentChat(accessCode: string, onUnauthorized: () => void) {
           else if (e.type === "tool_call") patch((m) => ({ ...m, text: "", trace: [...m.trace, { name: e.name, input: e.input }] }));
           else if (e.type === "tool_result") patch((m) => ({ ...m, results: [...m.results, e.result] }));
           else if (e.type === "tool_error") patch((m) => ({ ...m, trace: m.trace.map((t, i) => (i === m.trace.length - 1 ? { ...t, error: e.message } : t)) }));
+          // The agent needs a figure from the user: its question becomes the message, with answers to click.
+          else if (e.type === "question") patch((m) => ({ ...m, text: e.question, options: e.options }));
           else if (e.type === "error") patch((m) => ({ ...m, error: e.message }));
         }
       }
