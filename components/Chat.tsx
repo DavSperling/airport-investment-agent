@@ -8,9 +8,20 @@ import { TextShimmer } from "@/components/ui/text-shimmer";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { useAccess } from "./AccessGate";
+import { Subject } from "./card-parts";
 import { QuestionDock } from "./QuestionDock";
 import { ResultCard } from "./ResultCard";
 import { useAgentChat, type ChatMessage } from "./useAgentChat";
+
+/** What the user asked to get answer `i`: their question plus any replies to the agent's clarifying questions. */
+function subjectOf(messages: ChatMessage[], i: number): string {
+  const parts: string[] = [];
+  for (let j = i - 1; j >= 0; j--) {
+    if (messages[j].role === "user") parts.unshift(messages[j].text);
+    else if (!messages[j].questions) break;
+  }
+  return parts.join(" · ");
+}
 
 // The four questions of the brief, offered as one-click starting points.
 const EXAMPLES = [
@@ -230,7 +241,7 @@ export function Chat({ scope }: { scope: string }) {
               </div>
             )
             // The newest answer reserves most of a screen, so its question can sit at the top before the text arrives.
-            : <div key={i} className={i === messages.length - 1 ? "min-h-[calc(100dvh-16rem)]" : undefined}><Assistant message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} asking={pending === m} /></div>)}
+            : <div key={i} className={i === messages.length - 1 ? "min-h-[calc(100dvh-16rem)]" : undefined}><Subject value={subjectOf(messages, i)}><Assistant message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} asking={pending === m} /></Subject></div>)}
         </div>
         )}
 

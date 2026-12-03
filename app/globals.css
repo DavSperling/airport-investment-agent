@@ -172,3 +172,10 @@
   .animate-draw { stroke-dashoffset: 0; }
   * { scroll-behavior: auto !important; }
 }
+
+/* Export one result card as PDF: hide everything that is not the marked card, its ancestors or its content. */
+@media print {
+  body:has([data-print]) *:not(:has([data-print])):not([data-print]):not([data-print] *) { display: none !important; }
+  body:has([data-print]) :has([data-print]) { height: auto !important; overflow: visible !important; position: static !important; }
+  [data-print] { border: 0 !important; box-shadow: none !important; }
+}

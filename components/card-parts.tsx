@@ -1,9 +1,10 @@
 "use client";
 // Pieces shared by every result card: formatting, the foldable shell, bars, stat tiles, status chips.
-import { useState } from "react";
-import { Ban, ChevronDown, CircleCheck, CircleMinus, TriangleAlert, type LucideIcon } from "lucide-react";
+import { createContext, use, useState } from "react";
+import { Ban, ChevronDown, FileDown, Printer, CircleCheck, CircleMinus, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { toCsv } from "@/lib/export";
 import type { Constraint, Tier, ToolResult } from "@/lib/scoring/types";
 
 export const int = (n: number | null | undefined) => (n == null ? "n/a" : Math.round(n).toLocaleString("en-US"));
@@ -39,12 +40,33 @@ function Assumptions({ result }: { result: ToolResult }) {
   );
 }
 
+/** The user's question behind a result, shown at the top of its PDF. */
+export const Subject = createContext("");
+
+/** Printed only: says what the PDF is, what was asked, about which airports and from which data. */
+function PrintHeader({ result }: { result: ToolResult }) {
+  const subject = use(Subject);
+  const d = result.data as { code?: string; rows?: unknown[] } | unknown[];
+  const codes = ((Array.isArray(d) ? d : d.rows ?? [d]) as { code?: string; name?: string }[]).filter((r) => r.code).map((r) => (r.name ? `${r.code} (${r.name.toLowerCase()})` : r.code));
+  return (
+    <header className="mb-4 hidden space-y-2 border-b px-4 pb-4 print:block sm:px-5">
+      <p className="flex justify-between text-xs text-muted-foreground"><span className="font-semibold text-foreground">Airport Investment Intelligence</span><span>Exported {new Date().toLocaleDateString("en-US", { dateStyle: "long" })}</span></p>
+      {subject && <h1 className="text-xl font-semibold tracking-tight">{subject}</h1>}
+      {codes.length > 0 && <p className="text-sm capitalize"><span className="font-medium">Airport{codes.length === 1 ? "" : "s"}:</span> {codes.join(", ")}</p>}
+      <p className="text-xs text-muted-foreground">Data period: {result.data_as_of}. Sources: {result.sources.join("; ")}</p>
+    </header>
+  );
+}
+
+const exportButton = "flex items-center gap-1.5 rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline";
+
 export function Shell({ icon: Icon, title, description, howToRead, result, open, children }: {
   icon: LucideIcon; title: string; description?: string; howToRead: string; result: ToolResult; open: boolean; children: React.ReactNode;
 }) {
   const [initiallyOpen] = useState(open); // a card keeps the state it was shown with once newer answers arrive
   return (
-    <Collapsible defaultOpen={initiallyOpen} className="animate-rise-in rounded-2xl border bg-card shadow-card">
+    <Collapsible data-card defaultOpen={initiallyOpen} className="animate-rise-in rounded-2xl border bg-card shadow-card">
+      <PrintHeader result={result} />
       <CollapsibleTrigger className="group flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left transition-colors hover:bg-muted/60 sm:px-5">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-primary"><Icon className="size-[18px]" aria-hidden /></span>
         <span className="min-w-0 flex-1">
@@ -58,6 +80,21 @@ export function Shell({ icon: Icon, title, description, howToRead, result, open,
           <p className="rounded-lg bg-muted px-3 py-2 text-sm text-secondary-foreground"><span className="font-semibold">How to read this. </span>{howToRead}</p>
           {children}
           <Assumptions result={result} />
+          <div className="flex gap-4 print:hidden">
+            <button type="button" className={exportButton} onClick={() => {
+              const a = document.createElement("a");
+              a.href = URL.createObjectURL(new Blob([toCsv(result)], { type: "text/csv" }));
+              a.download = `${title.replace(/[^\w]+/g, "-").toLowerCase()}.csv`;
+              a.click(); URL.revokeObjectURL(a.href);
+            }}><FileDown className="size-4" aria-hidden />Excel (CSV)</button>
+            {/* The browser's print dialog saves as PDF; globals.css prints only the marked card. */}
+            <button type="button" className={exportButton} onClick={(e) => {
+              const card = e.currentTarget.closest("[data-card]");
+              card?.setAttribute("data-print", "");
+              window.addEventListener("afterprint", () => card?.removeAttribute("data-print"), { once: true });
+              window.print();
+            }}><Printer className="size-4" aria-hidden />PDF</button>
+          </div>
         </div>
       </CollapsibleContent>
     </Collapsible>
