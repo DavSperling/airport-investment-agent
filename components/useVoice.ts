@@ -19,6 +19,7 @@ const KEY = "openai-key";
 export function useVoice(accessCode: string, ask: (question: string) => Promise<string>, onUnauthorized: () => void) {
   const [state, setState] = useState<"off" | "connecting" | "on">("off");
   const [error, setError] = useState("");
+  const [needsKey, setNeedsKey] = useState(false); // the server has no OpenAI key: the interface asks the visitor for one
   const session = useRef<{ pc: RTCPeerConnection; mic: MediaStream; audio: HTMLAudioElement } | null>(null);
   // The data channel lives for the whole call, so it must reach the `ask` of the latest render.
   const askRef = useRef(ask);
@@ -39,14 +40,8 @@ export function useVoice(accessCode: string, ask: (question: string) => Promise<
     setState("connecting");
     try {
       const mint = () => fetch("/api/voice", { method: "POST", headers: { "x-access-code": accessCode, "x-openai-key": sessionStorage.getItem(KEY) ?? "" } });
-      let res = await mint();
-      // shortcut: a native prompt shows the key as it is pasted; replace it with a password field if this ships beyond local testing.
-      if (res.status === 503) {
-        const pasted = window.prompt("No OpenAI key is set on the server. Paste yours to try voice: it stays in this browser tab.")?.trim();
-        if (!pasted) { setState("off"); return; }
-        sessionStorage.setItem(KEY, pasted);
-        res = await mint();
-      }
+      const res = await mint();
+      if (res.status === 503) { setState("off"); setNeedsKey(true); return; }
       if (res.status === 400) sessionStorage.removeItem(KEY); // refused key: ask again next time
       if (res.status === 401) { setState("off"); onUnauthorized(); return; }
       const body = (await res.json().catch(() => null)) as { secret?: string; error?: string } | null;
@@ -96,5 +91,7 @@ export function useVoice(accessCode: string, ask: (question: string) => Promise<
     }
   }, [accessCode, onUnauthorized, stop]);
 
-  return { state, error, start, stop };
+  /** Keeps the pasted key for this browser tab, then starts the call. An empty key just closes the question. */
+  const submitKey = (key: string) => { setNeedsKey(false); if (key.trim()) { sessionStorage.setItem(KEY, key.trim()); start(); } };
+  return { state, error, needsKey, submitKey, start, stop };
 }

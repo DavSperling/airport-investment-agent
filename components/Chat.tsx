@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Streamdown } from "streamdown";
 import { AudioLines, Check, ChevronDown, CircleDashed, CornerDownLeft, Mic, PhoneOff, Plus, Square, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { TextShimmer } from "@/components/ui/text-shimmer";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
@@ -230,6 +231,15 @@ export function Chat({ scope }: { scope: string }) {
           </div>
         </div>
         {voice.state === "on" && <p role="status" className="border-t bg-muted px-5 py-1.5 text-center text-xs text-muted-foreground sm:px-8">Voice is on: just talk, and talk over the assistant to interrupt it. Answers and tables appear below.</p>}
+        {voice.needsKey && (
+          <form className="flex flex-wrap items-center justify-center gap-2 border-t bg-muted px-5 py-2 sm:px-8"
+            onSubmit={(e) => { e.preventDefault(); voice.submitKey(String(new FormData(e.currentTarget).get("key") ?? "")); }}>
+            <label htmlFor="openai-key" className="text-xs text-muted-foreground">No OpenAI key on the server. Paste yours to try voice; it stays in this tab.</label>
+            <Input id="openai-key" name="key" type="password" autoFocus autoComplete="off" placeholder="sk-…" className="h-8 w-56" />
+            <Button type="submit" size="sm">Start</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => voice.submitKey("")}>Cancel</Button>
+          </form>
+        )}
         {voice.error && <p role="alert" className="border-t bg-critical-surface px-5 py-1.5 text-center text-xs font-medium text-critical sm:px-8">{voice.error}</p>}
       </header>
 
