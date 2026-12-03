@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { checkAccess } from "@/lib/access";
-import { runAgent, type AgentEvent } from "@/lib/agent/loop";
+import { checkAccess } from "../../../lib/access";
+import { runAgent, type AgentEvent } from "../../../lib/agent/loop";
 
 export const maxDuration = 120;
 

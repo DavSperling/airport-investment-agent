@@ -17,7 +17,7 @@ npm run dev                  # http://localhost:3000
 | `ANTHROPIC_API_KEY` | **Required.** Claude API key |
 | `ACCESS_CODE` | **Required.** Any code you choose (for example `demo`): the page asks for it and the API answers 401 without it. `/?code=...` enters it once and removes it from the address bar |
 | `ANTHROPIC_MODEL` | Optional, defaults to `claude-opus-5-5` |
-| `OPENAI_API_KEY` | Optional: turns on the live voice conversation and the OpenAI read-aloud voice |
+| `OPENAI_API_KEY` | Optional: turns on the live voice conversation, the OpenAI read-aloud voice, and the fallback model used when a call to Claude fails (`OPENAI_FALLBACK_MODEL`, default `gpt-5.5`) |
 
 ## Commands
 

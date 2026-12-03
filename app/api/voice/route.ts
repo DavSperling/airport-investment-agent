@@ -31,7 +31,12 @@ export async function POST(req: Request) {
         type: "realtime",
         model: process.env.OPENAI_REALTIME_MODEL ?? "gpt-realtime-2.1",
         instructions: INSTRUCTIONS,
-        audio: { output: { voice: process.env.OPENAI_REALTIME_VOICE ?? "marin" } },
+        audio: {
+          // By default the model stops talking at the slightest sound. A higher threshold and noise reduction (far_field:
+          // a laptop microphone) make it wait for real speech, and a longer silence before it takes its turn.
+          input: { noise_reduction: { type: "far_field" }, turn_detection: { type: "server_vad", threshold: 0.8, prefix_padding_ms: 300, silence_duration_ms: 700 } },
+          output: { voice: process.env.OPENAI_REALTIME_VOICE ?? "marin" },
+        },
         tools: TOOLS,
       },
     }),

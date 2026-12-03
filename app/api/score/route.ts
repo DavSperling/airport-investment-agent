@@ -1,5 +1,5 @@
-import { checkAccess } from "@/lib/access";
-import { runTool } from "@/lib/agent/tools";
+import { checkAccess } from "../../../lib/access";
+import { runTool } from "../../../lib/agent/tools";
 
 // Recomputes a ranking with other weights. Pure code: no model call.
 export async function POST(req: Request) {

@@ -84,6 +84,8 @@ Each indicator is a percentile among **all US airports of the same hub size**, s
 
 The five data tools are shaped by capability, not by the four example questions, so the agent can combine them on questions it was not built around.
 
+**Fallback.** If a call to Claude fails, the same loop continues on an OpenAI model, with the same prompt and the same tools. Only the model that chooses and explains changes: every figure still comes from the same code.
+
 **Voice.** The same agent can be spoken to. An OpenAI realtime voice model, connected over WebRTC, listens and speaks; it is instructed to know nothing about airports and to send every airport question through one tool, `ask_analyst`, to the Claude agent, so a spoken figure comes from the same code as a written one.
 
 ## 6. Key trade-offs
