@@ -30,7 +30,7 @@ npm run dev                  # http://localhost:3000
 
 ```
 app/api/chat      streaming agent endpoint          lib/scoring   pure scoring functions
-app/api/score     re-ranking without the model      lib/data      live APIs, cache, fallback, preloaded files
+app/api/score     re-ranking without the model      lib/data      live API, cache , fallback, preloaded files
 lib/agent         loop, prompt, four tools          data/         preloaded JSON and hand-entered tables
 components/       chat, result cards, access gate   scripts/      ingest
 ```
