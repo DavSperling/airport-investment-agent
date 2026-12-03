@@ -4,7 +4,7 @@ export interface Constraint { type: ConstraintType; note: string; source: string
 
 export interface AirportMetrics {
   code: string; name: string; state: string; hub: HubSize;
-  passengers12m: number;
+  passengers12m: number; // departing passengers (enplanements), last 12 months
   departures12m: number;
   growthVs2019: number | null; // fraction, e.g. 0.18
   growth12m: number | null;

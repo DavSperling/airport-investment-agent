@@ -1,0 +1,189 @@
+// The agent's four tools. Each one fetches data and calls pure scoring code; the model never computes a number.
+import { z } from "zod";
+import { latestTraffic } from "../data/live";
+import { distributions, getAirport, getRoutes, listAirports, meta } from "../data/store";
+import { breakdownRoutes, longHaulShare } from "../scoring/routes";
+import { congestionLevel, DEFAULT_WEIGHTS, indicatorPercentile, indicatorValue, landAlert, scoreAirport, THRESHOLDS, tierOf, unmetDemand } from "../scoring/score";
+import type { AirportMetrics, Tier, ToolResult } from "../scoring/types";
+
+const SOURCES = {
+  traffic: "BTS T-100 airport summary (data.bts.gov, dataset r495-tyji)",
+  routes: "BTS T-100 Segment, all carriers (transtats.bts.gov)",
+  delays: "BTS Airline On-Time Performance, reporting carriers (transtats.bts.gov)",
+  facilities: "BTS NTAD Aviation Facilities (state, acreage)",
+  manual: "Hand-entered gates and regulatory constraints, each with its own source link",
+};
+
+const code = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3}$/, "Use the 3-letter airport code, e.g. SFO");
+const hub = z.enum(["large", "medium", "small", "nonhub"]);
+
+function resolve(codes: string[]): AirportMetrics[] {
+  const unknown = codes.filter((c) => !getAirport(c));
+  if (unknown.length) throw new Error(`Unknown or out-of-scope airport code(s): ${unknown.join(", ")}. Scope is US commercial airports with at least 10,000 annual enplanements; use list_airports to find codes.`);
+  return codes.map((c) => getAirport(c)!);
+}
+
+const TIER_LABEL: Record<Tier, string> = {
+  candidate: "Candidate: growing, showing saturation, no hard limit",
+  airfield_or_slots: "Constrained by airfield or slots: more flights are not possible; growth comes from larger aircraft and commercial revenue",
+  no_need: "No clear need: traffic is not growing or capacity is available",
+  blocked: "Blocked: a legal cap on passengers means a new terminal cannot add traffic",
+};
+const TIER_ORDER: Tier[] = ["candidate", "airfield_or_slots", "no_need", "blocked"];
+
+const listAirportsTool = {
+  name: "list_airports",
+  description: "Find US commercial airports by state, FAA hub size or minimum traffic. Returns code, name, state, hub size, departing passengers over the last 12 months, growth since 2019 and load factor. Use it to turn a region (for example New England = CT, ME, MA, NH, RI, VT) or a category into airport codes.",
+  schema: z.object({
+    states: z.array(z.string().trim().toUpperCase().length(2)).optional().describe("Two-letter US state codes"),
+    hub_sizes: z.array(hub).optional().describe("FAA hub size, computed from share of national enplanements"),
+    min_passengers: z.number().nonnegative().optional().describe("Minimum departing passengers over the last 12 months"),
+  }),
+  async run(i: { states?: string[]; hub_sizes?: z.infer<typeof hub>[]; min_passengers?: number }): Promise<ToolResult> {
+    const rows = listAirports({ states: i.states, hubSizes: i.hub_sizes, minPassengers: i.min_passengers });
+    return {
+      kind: "airport_list",
+      data: rows.slice(0, 60).map((a) => ({ code: a.code, name: a.name, state: a.state, hub: a.hub, passengers12m: a.passengers12m, growthVs2019: a.growthVs2019, loadFactor: a.loadFactor })),
+      assumptions: [
+        `Scope: US airports with at least 10,000 departing passengers a year (${meta.airports} airports).`,
+        "Hub size is computed from BTS traffic with the FAA thresholds (1%, 0.25%, 0.05% of national enplanements); it can differ slightly from the FAA's official list.",
+        "Passengers are departing passengers (enplanements), not total passengers.",
+        ...(rows.length > 60 ? [`Showing the 60 largest of ${rows.length} matches.`] : []),
+      ],
+      data_as_of: meta.traffic_window, sources: [SOURCES.traffic, SOURCES.facilities],
+    };
+  },
+};
+
+const metricsTool = {
+  name: "get_airport_metrics",
+  description: "Raw indicators for one to ten airports, side by side: traffic, growth, load factor, the three delay measures with their percentile among airports of the same size, a congestion level, gates, land area and legal or physical constraints. Use it for any comparison or to explain why an airport is constrained. Gate counts exist only for a hand-entered subset of airports.",
+  schema: z.object({ codes: z.array(code).min(1).max(10) }),
+  async run(i: { codes: string[] }): Promise<ToolResult> {
+    const airports = resolve(i.codes);
+    const live = await Promise.all(airports.map((a) => latestTraffic(a.code)));
+    const origins = new Set<string>();
+    let latestMonth = "";
+    const data = airports.map((a, k) => {
+      const rows = live[k].value;
+      let m = a;
+      if (rows && rows.length === 12) {
+        const sum = (f: "total_departures" | "total_passengers" | "total_seats") => rows.reduce((s, r) => s + (+r[f] || 0), 0);
+        m = { ...a, passengers12m: sum("total_passengers"), departures12m: sum("total_departures"), loadFactor: sum("total_passengers") / sum("total_seats") };
+        origins.add(live[k].origin);
+        if (rows[0].reporting_month > latestMonth) latestMonth = rows[0].reporting_month;
+      } else origins.add("snapshot");
+      const pct = (ind: "taxiOutMin" | "depDelayedShare" | "nasDelayMinPerFlight" | "loadFactor" | "paxPerAcre") => {
+        const p = indicatorPercentile(m, ind, distributions);
+        return p === null ? null : Math.round(p);
+      };
+      return {
+        ...m,
+        congestion: congestionLevel(m, distributions),
+        percentiles: { taxiOutMin: pct("taxiOutMin"), depDelayedShare: pct("depDelayedShare"), nasDelayMinPerFlight: pct("nasDelayMinPerFlight"), loadFactor: pct("loadFactor"), paxPerAcre: pct("paxPerAcre") },
+        enplanementsPerGate: indicatorValue(m, "paxPerGate"), departuresPerGateDay: indicatorValue(m, "depPerGateDay"),
+        passengersPerAcre: indicatorValue(m, "paxPerAcre"), landAlert: landAlert(m, distributions),
+      };
+    });
+    return {
+      kind: "metrics", data,
+      assumptions: [
+        `Traffic source for this answer: ${[...origins].join(" and ")} (live = BTS API just now, cache = BTS API within the last hour, snapshot = preloaded file).`,
+        "Percentiles compare each airport with all US airports of the same hub size, not with the other airports in this answer.",
+        `Congestion is "high" when at least two of the three delay measures are in the top quarter of the peer group, "moderate" for one. This rule is a convention, not a published standard.`,
+        "Delays cover domestic flights of US reporting carriers only; international and cargo flights are not in the on-time data.",
+        "Gates are hand-entered for a few airports; where missing, terminal saturation is not measurable.",
+        "Land area is the whole airport property, runways included, so passengers per acre is a coarse signal.",
+      ],
+      data_as_of: `traffic ${latestMonth ? "through " + latestMonth.slice(0, 7) : meta.traffic_window}; delays ${meta.delays_window}`,
+      sources: [SOURCES.traffic, SOURCES.delays, SOURCES.facilities, SOURCES.manual],
+    };
+  },
+};
+
+const routesTool = {
+  name: "get_route_breakdown",
+  description: "Break down an airport's departures over the last 12 months by distance band, destination or carrier, with load factors. With group_by=distance_band it also returns the long-haul share at two thresholds (4,000 km and 3,000 miles), with and without cargo flights. Use it for long-haul or international share, dominant carrier, or which routes are full.",
+  schema: z.object({
+    code, group_by: z.enum(["distance_band", "destination", "carrier"]),
+    include_cargo: z.boolean().describe("true counts all-cargo flights too; false keeps passenger services only"),
+    top: z.number().int().min(1).max(50).optional().describe("Rows to return, default 15"),
+  }),
+  async run(i: { code: string; group_by: "distance_band" | "destination" | "carrier"; include_cargo: boolean; top?: number }): Promise<ToolResult> {
+    const [a] = resolve([i.code]);
+    const rows = getRoutes(a.code);
+    const groups = breakdownRoutes(rows, i.group_by, i.include_cargo);
+    const intl = (cargo: boolean) => {
+      const s = cargo ? rows : rows.filter((r) => r.passengerService), t = s.reduce((x, r) => x + r.departures, 0);
+      return t ? s.filter((r) => r.destCountry !== "US").reduce((x, r) => x + r.departures, 0) / t : null;
+    };
+    return {
+      kind: "route_breakdown",
+      data: {
+        code: a.code, name: a.name, group_by: i.group_by, include_cargo: i.include_cargo,
+        total_departures: groups.reduce((s, g) => s + g.departures, 0),
+        groups: groups.slice(0, i.top ?? 15), groups_total: groups.length,
+        long_haul_share: {
+          over_4000_km: { all_flights: longHaulShare(rows, 2485, true), passenger_only: longHaulShare(rows, 2485, false) },
+          over_3000_miles: { all_flights: longHaulShare(rows, 3000, true), passenger_only: longHaulShare(rows, 3000, false) },
+        },
+        international_share: { all_flights: intl(true), passenger_only: intl(false) },
+      },
+      assumptions: [
+        "Long-haul has no single definition. Default: more than 4,000 km (2,485 miles), Eurocontrol's definition; 3,000 miles is shown as the stricter alternative.",
+        "Shares are shares of departures performed, not of passengers or seats.",
+        "Passenger services are T-100 classes F and L; all-cargo flights are classes G and P.",
+        "Distance is the great-circle distance between airports reported by BTS.",
+      ],
+      data_as_of: meta.routes_window, sources: [SOURCES.routes],
+    };
+  },
+};
+
+const weights = z.object({ demand: z.number().min(0).max(10), saturation: z.number().min(0).max(10), risk: z.number().min(0).max(10) });
+
+const scoreTool = {
+  name: "score_airports",
+  description: "Apply the deterministic investment screen to up to 25 airports: a tier (candidate, constrained by airfield or slots, no clear need, blocked by a legal passenger cap), a 0-100 score, the score under two alternative weightings, an order-of-magnitude range of unmet passenger demand, and a land-pressure alert. An airport's tier and score do not depend on which other airports are in the list. Use it for any ranking or 'is X a good candidate' question.",
+  schema: z.object({ codes: z.array(code).min(1).max(25), weights: weights.optional().describe("Relative weights of demand, saturation and low carrier-concentration risk. Default: equal.") }),
+  async run(i: { codes: string[]; weights?: z.infer<typeof weights> }): Promise<ToolResult> {
+    const w = i.weights ?? DEFAULT_WEIGHTS;
+    const rows = resolve([...new Set(i.codes)]).map((a) => {
+      const s = scoreAirport(a, distributions, w), tier = tierOf(a, distributions);
+      return {
+        code: a.code, name: a.name, state: a.state, hub: a.hub, tier, tierLabel: TIER_LABEL[tier],
+        score: s.score, altScores: { demandHeavy: s.altScores[0], saturationHeavy: s.altScores[1] }, subScores: s.subScores, missing: s.missing,
+        congestion: congestionLevel(a, distributions), landAlert: landAlert(a, distributions),
+        unmetDemand: unmetDemand(getRoutes(a.code)), constraints: a.constraints,
+        passengers12m: a.passengers12m, growthVs2019: a.growthVs2019, loadFactor: a.loadFactor,
+      };
+    }).sort((x, y) => TIER_ORDER.indexOf(x.tier) - TIER_ORDER.indexOf(y.tier) || y.score - x.score);
+    return {
+      kind: "ranking", data: { weights: w, rows },
+      assumptions: [
+        "Tiers come first and are not averaged away: a legal passenger cap makes an airport 'blocked' whatever its score.",
+        `Saturation sign: load factor of at least ${THRESHOLDS.loadFactor * 100}%, or more than ${THRESHOLDS.enplanementsPerGate.toLocaleString("en-US")} enplanements per gate a year, or more than ${THRESHOLDS.departuresPerGateDay} departures per gate a day. These thresholds are conventions (the gate figures come from a planning-guide example), not published standards.`,
+        "Score: weighted mean of demand, saturation and low carrier-concentration risk; each indicator is a percentile among all US airports of the same hub size. Gate indicators are scored against the benchmark instead, because gates are known for few airports.",
+        "Indicators listed under 'missing' were left out of the score, not guessed.",
+        `Unmet demand is an order of magnitude from route load factors (spill model, demand variability ${THRESHOLDS.spillK[0]} to ${THRESHOLDS.spillK[1]}) on monthly averages; revenue uses about $${THRESHOLDS.revenuePerPassengerUsd[0]}-${THRESHOLDS.revenuePerPassengerUsd[1]} per passenger of volume-driven airport revenue.`,
+        "Not modelled: construction cost, airline lease terms, fares, catchment demographics. This is a screen, not a valuation.",
+      ],
+      data_as_of: `traffic and routes ${meta.traffic_window}; delays ${meta.delays_window}`,
+      sources: [SOURCES.traffic, SOURCES.routes, SOURCES.delays, SOURCES.facilities, SOURCES.manual],
+    };
+  },
+};
+
+const TOOLS = [listAirportsTool, metricsTool, routesTool, scoreTool];
+
+/** Tool definitions in the shape the Claude Messages API expects. */
+export const toolDefinitions = TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: z.toJSONSchema(t.schema) as { type: "object"; [k: string]: unknown } }));
+
+/** Validates the model's input against the tool schema, then runs the tool. Throws a readable Error on bad input. */
+export async function runTool(name: string, rawInput: unknown): Promise<ToolResult> {
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) throw new Error(`Unknown tool ${name}`);
+  const parsed = tool.schema.safeParse(rawInput);
+  if (!parsed.success) throw new Error(`Invalid input for ${name}: ${z.prettifyError(parsed.error)}`);
+  return (tool.run as (i: unknown) => Promise<ToolResult>)(parsed.data);
+}

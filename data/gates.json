@@ -1,0 +1,10 @@
+{
+  "SFO": { "gates": 106, "source": "https://fly.sfo.gov/sites/default/files/2026-05/S%26P%20Global%20Ratings%20Report%20-%20San%20Francisco%20International%20Airport.pdf" },
+  "LGA": { "gates": 78, "source": "https://www.panynj.gov/redevelopment/us/en/lga.html" },
+  "DCA": { "gates": 58, "source": "https://www.flyreagan.com/airport-overview" },
+  "BOS": { "gates": 101, "source": "https://s3.amazonaws.com/signatureboston/documents/Logan_Airport_Fact_Sheet_2026.pdf" },
+  "SNA": { "gates": 20, "source": "https://ocair.com/about/news-info/jwa-overview/terminal" },
+  "MHT": { "gates": 15, "source": "https://www.flymanchester.com/wp-content/uploads/2023/03/MHT-Tarmac-Delay-Contingency-Plan-3-8-23.pdf" },
+  "PWM": { "gates": 12, "source": "https://portlandjetport.org/sites/default/files/files/PWM%20Summary%20Brochure_R.pdf" },
+  "BGR": { "gates": 7, "source": "https://flybangor.com/wp-content/uploads/2026/04/BGR-GROUP-TOURS.pdf" }
+}

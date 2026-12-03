@@ -11,7 +11,7 @@ const pop: Record<Indicator, number[]> = {
 const dist: Distributions = { large: pop, medium: pop, small: pop, nonhub: pop };
 
 const m = (o: Partial<AirportMetrics> = {}): AirportMetrics => ({
-  code: "TST", name: "Test", state: "CA", hub: "large", passengers12m: 3e7, departures12m: 200_000,
+  code: "TST", name: "Test", state: "CA", hub: "large", passengers12m: 1.5e7, departures12m: 200_000,
   growthVs2019: 0, growth12m: 0, loadFactor: 0.75, taxiOutMin: 15, depDelayedShare: 0.15, nasDelayMinPerFlight: 2,
   gates: 200, acreage: 3000, topCarrierShare: 0.4, constraints: [], ...o,
 });
@@ -31,8 +31,9 @@ test("passenger cap is blocked regardless of demand", () => {
 test("slots are constrained, not blocked", () => {
   expect(tierOf(m({ constraints: c("slots") }), dist)).toBe("airfield_or_slots");
 });
-test("runway constraint only bites with high congestion", () => {
+test("runway constraint bites only when delays stand out", () => {
   expect(tierOf(m({ constraints: c("runway"), ...HIGH }), dist)).toBe("airfield_or_slots");
+  expect(tierOf(m({ constraints: c("runway"), ...LOW, taxiOutMin: 29 }), dist)).toBe("airfield_or_slots");
   expect(tierOf(m({ constraints: c("runway"), ...LOW, loadFactor: 0.85, growth12m: 0.05 }), dist)).toBe("candidate");
 });
 test("growing and saturated is a candidate; shrinking or slack is not", () => {

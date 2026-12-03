@@ -1,0 +1,49 @@
+{
+  "SNA": [
+    {
+      "type": "passenger_cap",
+      "note": "Settlement Agreement caps annual passengers (12.2 or 12.5 million a year for 2026-2030); runs to 31 December 2030.",
+      "source": "https://www.ocair.com/about/administration/settlement-agreement/key-provisions-settlement-agreement"
+    },
+    {
+      "type": "curfew",
+      "note": "No commercial departures 10 p.m. to 7 a.m. (8 a.m. Sundays); curfew runs through 2035.",
+      "source": "https://newportbeachca.gov/home/showpublisheddocument/40787/636056713980970000"
+    }
+  ],
+  "SFO": [
+    {
+      "type": "runway",
+      "note": "Arrival runways 28L/28R are 750 ft apart, which cuts the arrival rate in low visibility.",
+      "source": "https://rosap.ntl.bts.gov/view/dot/9111/dot_9111_DS1.pdf"
+    }
+  ],
+  "JFK": [
+    {
+      "type": "slots",
+      "note": "FAA slot-controlled (IATA Level 3); the order limiting operations runs to 28 October 2028.",
+      "source": "https://public-inspection.federalregister.gov/2026-20784.pdf"
+    }
+  ],
+  "LGA": [
+    {
+      "type": "slots",
+      "note": "FAA slot-controlled: scheduled operations are capped.",
+      "source": "https://public-inspection.federalregister.gov/2026-12593.pdf"
+    }
+  ],
+  "DCA": [
+    {
+      "type": "slots",
+      "note": "FAA slot-controlled: scheduled operations are capped.",
+      "source": "https://public-inspection.federalregister.gov/2026-12593.pdf"
+    }
+  ],
+  "LGB": [
+    {
+      "type": "slots",
+      "note": "City noise ordinance limits air-carrier flights to daily slots (41 permanent plus 17 supplemental in 2026).",
+      "source": "https://longbeach.gov/globalassets/lgb/resources/noise-abatement/chapter-16-43-lgb-noise-compatibility-ordinance"
+    }
+  ]
+}

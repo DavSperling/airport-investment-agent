@@ -22,16 +22,24 @@ export const THRESHOLDS = {
 /** Raw value of an indicator for one airport; null when an input is missing. */
 export function indicatorValue(m: AirportMetrics, i: Indicator): number | null {
   switch (i) {
-    case "paxPerGate": return m.gates ? m.passengers12m / 2 / m.gates : null; // enplanements per gate
+    case "paxPerGate": return m.gates ? m.passengers12m / m.gates : null; // passengers12m counts departing passengers, i.e. enplanements
     case "depPerGateDay": return m.gates ? m.departures12m / m.gates / 365 : null;
     case "paxPerAcre": return m.acreage ? m.passengers12m / m.acreage : null;
     default: return m[i];
   }
 }
 
-/** Percentile among all US airports of the same hub size; null when the value or the peer group is missing. */
+// Gate counts are hand-entered for a few airports only, so there is no national peer group:
+// gate indicators are scored against the planning benchmark instead of a percentile.
+const BENCHMARK: Partial<Record<Indicator, number>> = {
+  paxPerGate: THRESHOLDS.enplanementsPerGate,
+  depPerGateDay: THRESHOLDS.departuresPerGateDay,
+};
+
+/** 0..100: percentile among all US airports of the same hub size, or share of the benchmark for gate indicators. Null when an input is missing. */
 export function indicatorPercentile(m: AirportMetrics, i: Indicator, dist: Distributions): number | null {
-  const v = indicatorValue(m, i), pop = dist[m.hub]?.[i];
+  const v = indicatorValue(m, i), pop = dist[m.hub]?.[i], bench = BENCHMARK[i];
+  if (v !== null && bench) return Math.min(100, (100 * v) / bench);
   return v === null || !pop || pop.length === 0 ? null : percentileRank(v, pop);
 }
 
@@ -54,7 +62,8 @@ export function hasSaturationSign(m: AirportMetrics): boolean {
 export function tierOf(m: AirportMetrics, dist: Distributions): Tier {
   const has = (t: string) => m.constraints.some((c) => c.type === t);
   if (has("passenger_cap")) return "blocked";
-  if (has("slots") || (has("runway") && congestionLevel(m, dist) === "high")) return "airfield_or_slots";
+  // A documented runway limit counts as binding as soon as delays stand out from peers on at least one measure.
+  if (has("slots") || (has("runway") && ["moderate", "high"].includes(congestionLevel(m, dist)))) return "airfield_or_slots";
   const growing = (m.growth12m ?? 0) > 0 || (m.growthVs2019 ?? 0) > 0;
   return growing && hasSaturationSign(m) ? "candidate" : "no_need";
 }

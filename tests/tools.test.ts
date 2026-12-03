@@ -1,0 +1,53 @@
+import { beforeAll, expect, test, vi } from "vitest";
+import { runTool, toolDefinitions } from "../lib/agent/tools";
+
+// No network in tests: the live API "fails", so tools fall back to the preloaded snapshot.
+beforeAll(() => { vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); })); });
+
+type Rank = { rows: { code: string; tier: string; score: number }[] };
+
+test("tool definitions are valid object schemas", () => {
+  expect(toolDefinitions.map((t) => t.name)).toEqual(["list_airports", "get_airport_metrics", "get_route_breakdown", "score_airports"]);
+  for (const t of toolDefinitions) expect(t.input_schema.type).toBe("object");
+});
+test("every tool states its assumptions, period and sources", async () => {
+  const results = await Promise.all([
+    runTool("list_airports", { states: ["ME"] }),
+    runTool("get_airport_metrics", { codes: ["lax", "SNA"] }),
+    runTool("get_route_breakdown", { code: "ANC", group_by: "distance_band", include_cargo: true }),
+    runTool("score_airports", { codes: ["PWM"] }),
+  ]);
+  expect(results.map((r) => r.kind)).toEqual(["airport_list", "metrics", "route_breakdown", "ranking"]);
+  for (const r of results) { expect(r.assumptions.length).toBeGreaterThan(0); expect(r.data_as_of).toBeTruthy(); expect(r.sources.length).toBeGreaterThan(0); }
+  expect(results[1].assumptions[0]).toContain("snapshot");
+});
+test("unknown airport and bad input give readable errors", async () => {
+  await expect(runTool("get_airport_metrics", { codes: ["ZZZ"] })).rejects.toThrow(/ZZZ/);
+  await expect(runTool("get_airport_metrics", { codes: ["LHR"] })).rejects.toThrow(/out-of-scope/);
+  await expect(runTool("score_airports", { codes: "SFO" })).rejects.toThrow(/Invalid input/);
+  await expect(runTool("nope", {})).rejects.toThrow(/Unknown tool/);
+});
+test("Santa Ana is blocked, San Francisco is airfield-limited, slot airports are not blocked", async () => {
+  const { rows } = (await runTool("score_airports", { codes: ["SNA", "SFO", "JFK", "LGA"] })).data as Rank;
+  const tier = Object.fromEntries(rows.map((r) => [r.code, r.tier]));
+  expect(tier).toEqual({ SNA: "blocked", SFO: "airfield_or_slots", JFK: "airfield_or_slots", LGA: "airfield_or_slots" });
+  expect(rows[rows.length - 1].code).toBe("SNA");
+});
+test("an airport's score is the same alone or in a list", async () => {
+  const alone = ((await runTool("score_airports", { codes: ["SFO"] })).data as Rank).rows[0].score;
+  const listed = ((await runTool("score_airports", { codes: ["LAX", "SFO", "BOS"] })).data as Rank).rows.find((r) => r.code === "SFO")!.score;
+  expect(alone).toBe(listed);
+});
+test("weights change the score", async () => {
+  const a = ((await runTool("score_airports", { codes: ["PWM"], weights: { demand: 10, saturation: 0, risk: 0 } })).data as Rank).rows[0].score;
+  const b = ((await runTool("score_airports", { codes: ["PWM"], weights: { demand: 0, saturation: 10, risk: 0 } })).data as Rank).rows[0].score;
+  expect(a).not.toBe(b);
+});
+test("Anchorage long-haul share depends on cargo", async () => {
+  const d = (await runTool("get_route_breakdown", { code: "ANC", group_by: "distance_band", include_cargo: true })).data as { long_haul_share: { over_3000_miles: { all_flights: number; passenger_only: number } } };
+  expect(d.long_haul_share.over_3000_miles.all_flights).toBeGreaterThan(d.long_haul_share.over_3000_miles.passenger_only * 2);
+});
+test("New England list contains the expected airports", async () => {
+  const rows = (await runTool("list_airports", { states: ["CT", "ME", "MA", "NH", "RI", "VT"] })).data as { code: string }[];
+  for (const c of ["BOS", "BDL", "PVD", "PWM", "HVN", "BTV", "MHT", "BGR"]) expect(rows.map((r) => r.code)).toContain(c);
+});
