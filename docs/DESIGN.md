@@ -66,7 +66,7 @@ Each indicator is a percentile among **all US airports of the same hub size**, p
 - Congestion level: "high" when at least two of the three delay measures are in the top quarter of the peer group, "moderate" for one.
 - Long-haul share: share of departures beyond 4,000 km (Eurocontrol's definition), also given at 3,000 miles, with and without cargo. At Anchorage the answer moves from 41% to 9.5% depending on cargo alone.
 - Unmet demand: passengers turned away, estimated per route from the load factor with Belobaba's spill model for demand variability k = 0.20 to 0.35, summed to a range. An indicative revenue range uses about $19 to $20 of volume-driven airport revenue per passenger.
-- Land pressure: passengers per acre in the top quarter of all airports raises a "tight site" alert. It is displayed, not scored.
+- Land pressure: passengers per acre in the top quarter of large and medium hubs raises a "tight site" alert. It is displayed, not scored. (Measured against all airports, the cut-off was so low that every large hub was flagged, Denver included.)
 
 ## 5. Where and how AI is used
 

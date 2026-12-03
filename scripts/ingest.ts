@@ -223,8 +223,9 @@ async function main() {
     const v = indicatorValue(a, i);
     if (v !== null && Number.isFinite(v)) (distributions[a.hub][i] ??= []).push(v);
   }
-  // Land pressure is physical, not relative to hub size: one national peer group, repeated under each hub size.
-  const acres = Object.values(distributions).flatMap((h) => h.paxPerAcre ?? []);
+  // Land pressure is physical, not relative to hub size, so every airport is compared with the same group: the large
+  // and medium hubs. Against all 397 airports the cut-off was so low that all 30 large hubs were flagged, Denver included.
+  const acres = [...(distributions.large.paxPerAcre ?? []), ...(distributions.medium.paxPerAcre ?? [])];
   for (const h of Object.values(distributions)) h.paxPerAcre = [...acres];
   for (const h of Object.values(distributions)) for (const arr of Object.values(h)) arr!.sort((x, y) => x - y);
 

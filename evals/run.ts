@@ -68,7 +68,7 @@ async function main() {
       const t0 = Date.now();
       await runAgent(history, (e) => {
         if (e.type === "text") text += e.delta;
-        else if (e.type === "tool_call") called.push(e.name);
+        else if (e.type === "tool_call") { called.push(e.name); text = ""; } // same rule as the interface: only the final text is the answer
         else if (e.type === "tool_result") { results.push(e.result); seen.push(e.result); }
         else if (e.type === "error" || e.type === "tool_error") errors.push(e.message);
       });

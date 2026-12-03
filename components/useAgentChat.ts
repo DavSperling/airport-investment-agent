@@ -48,7 +48,8 @@ export function useAgentChat(accessCode: string, onUnauthorized: () => void) {
           if (!line) continue;
           const e = JSON.parse(line) as Event;
           if (e.type === "text") patch((m) => ({ ...m, text: m.text + e.delta }));
-          else if (e.type === "tool_call") patch((m) => ({ ...m, trace: [...m.trace, { name: e.name, input: e.input }] }));
+          // Text written before a tool call is the model thinking aloud ("Score the 25 largest."), not the answer: drop it.
+          else if (e.type === "tool_call") patch((m) => ({ ...m, text: "", trace: [...m.trace, { name: e.name, input: e.input }] }));
           else if (e.type === "tool_result") patch((m) => ({ ...m, results: [...m.results, e.result] }));
           else if (e.type === "tool_error") patch((m) => ({ ...m, trace: m.trace.map((t, i) => (i === m.trace.length - 1 ? { ...t, error: e.message } : t)) }));
           else if (e.type === "error") patch((m) => ({ ...m, error: e.message }));
