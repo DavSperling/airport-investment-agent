@@ -234,7 +234,7 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
       {/* The sliders stay in view: re-ranking without the model is the point of the card. */}
       <div className="border-t pt-3">
         <p className="text-sm font-medium">Change the priorities</p>
-        <p className="mt-1 text-xs text-muted-foreground">Pick what matters most to you, then adjust with the sliders if you wish. Each percentage is that criterion's share of the score.</p>
+        <p className="mt-1 text-xs text-muted-foreground">Pick what matters most to you, then adjust with the sliders if you wish. Each percentage is the share of that criterion in the score.</p>
         <div className="my-3 flex flex-wrap gap-2" role="group" aria-label="Priority profiles">
           {PROFILES.map((p) => {
             const on = (["demand", "saturation", "risk"] as const).every((k) => weights[k] === p.weights[k]);

@@ -267,10 +267,6 @@ export function Chat({ scope }: { scope: string }) {
             <span className="sr-only">Airport Investment Intelligence</span>
           </h1>
           <div className="flex items-center gap-1">
-            <button type="button" onClick={toggleVoice} disabled={voice.state === "connecting"} aria-pressed={voice.state === "on"}
-              className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[15px] text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60", voice.state === "on" && "bg-critical-surface text-critical hover:bg-critical-surface hover:text-critical")}>
-              {voice.state === "on" ? <><PhoneOff className="size-4" aria-hidden />End voice</> : <><AudioLines className="size-4" aria-hidden />{voice.state === "connecting" ? "Connecting…" : "Talk"}</>}
-            </button>
             {!empty && (
               <button type="button" onClick={newChat} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[15px] text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground">
                 <Plus className="size-4" aria-hidden />New chat
@@ -278,7 +274,7 @@ export function Chat({ scope }: { scope: string }) {
             )}
           </div>
         </div>
-        {voice.state === "on" && <p role="status" className="border-t bg-muted px-5 py-1.5 text-center text-xs text-muted-foreground sm:px-8">Voice is on: just talk, and talk over the assistant to interrupt it. Answers and tables appear below.</p>}
+        {voice.state === "on" && <p role="status" className="border-t bg-muted px-5 py-1.5 text-center text-xs text-muted-foreground sm:px-8">Voice is on: just talk, and talk over the assistant to interrupt it. Answers and tables appear below. <button type="button" onClick={toggleVoice} className="ml-1 font-medium text-critical underline underline-offset-2">End voice</button></p>}
         {voice.needsKey && (
           <form className="flex flex-wrap items-center justify-center gap-2 border-t bg-muted px-5 py-2 sm:px-8"
             onSubmit={(e) => { e.preventDefault(); voice.submitKey(String(new FormData(e.currentTarget).get("key") ?? "")); }}>
@@ -332,8 +328,14 @@ export function Chat({ scope }: { scope: string }) {
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }}
               placeholder={empty ? "Ask about a US airport, a region or a comparison" : "Ask a follow-up"}
               className={cn("max-h-40 flex-1 resize-none [field-sizing:content] bg-transparent px-3 py-2 outline-none placeholder:text-muted-foreground focus-visible:outline-none", empty ? "min-h-11 text-[17px] sm:py-2.5" : "min-h-10 text-[15px]")} />
+            {/* Speaking is a way to ask, so both voice controls live in the message box: Talk for a spoken conversation, the microphone to dictate one question. */}
+            <Button type="button" variant="ghost" onClick={toggleVoice} disabled={voice.state === "connecting"} aria-pressed={voice.state === "on"}
+              title={voice.state === "on" ? "End the voice conversation" : "Talk with the assistant out loud: it listens and answers by voice"}
+              className={cn("gap-1.5 rounded-[10px] px-2.5 text-muted-foreground transition-transform active:scale-95", voice.state === "on" && "bg-critical-surface text-critical hover:bg-critical-surface hover:text-critical")}>
+              {voice.state === "on" ? <><PhoneOff aria-hidden />End voice</> : <><AudioLines aria-hidden />{voice.state === "connecting" ? "Connecting…" : "Talk"}</>}
+            </Button>
             {canListen && (
-              <Button type="button" size="icon" variant="ghost" onClick={toggleMic} aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate your question"}
+              <Button type="button" size="icon" variant="ghost" onClick={toggleMic} aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate your question"} title={listening ? "Stop dictation" : "Dictate one question: your words are typed into the box"}
                 className={cn("rounded-[10px] text-muted-foreground transition-transform active:scale-95", listening && "animate-pulse-ring bg-critical-surface text-critical hover:bg-critical-surface hover:text-critical")}>
                 <Mic aria-hidden />
               </Button>
