@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Streamdown } from "streamdown";
-import { Check, ChevronDown, CircleDashed, CornerDownLeft, Mic, Plus, Square, Volume2 } from "lucide-react";
+import { AudioLines, Check, ChevronDown, CircleDashed, CornerDownLeft, Mic, PhoneOff, Plus, Square, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TextShimmer } from "@/components/ui/text-shimmer";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -12,6 +12,7 @@ import { Subject } from "./card-parts";
 import { QuestionDock } from "./QuestionDock";
 import { ResultCard } from "./ResultCard";
 import { useAgentChat, type ChatMessage } from "./useAgentChat";
+import { forVoice, useVoice } from "./useVoice";
 
 /** What the user asked to get answer `i`: their question plus any replies to the agent's clarifying questions. */
 function subjectOf(messages: ChatMessage[], i: number): string {
@@ -197,6 +198,9 @@ export function Chat({ scope }: { scope: string }) {
     r.onend = () => setListening(false);
     recognition.current = r; setListening(true); r.start();
   };
+  // Voice conversation: the voice model passes each airport question to the same agent, so the answer and its tables land in this chat.
+  const voice = useVoice(code, (question) => { setLiveFrom((v) => v ?? messages.length); return send(question).then(forVoice); }, forgetCode);
+  const toggleVoice = () => { window.speechSynthesis?.cancel(); recognition.current?.stop(); if (voice.state === "off") voice.start(); else voice.stop(); };
   const newChat = () => { window.speechSynthesis?.cancel(); reset(); setDraft(""); setLiveFrom(0); window.scrollTo({ top: 0 }); };
   const live = (i: number) => liveFrom !== null && i >= liveFrom;
 
@@ -213,12 +217,20 @@ export function Chat({ scope }: { scope: string }) {
             <Mark className="h-5 w-auto" />
             <span className="sr-only">Airport Investment Intelligence</span>
           </h1>
-          {!empty && (
-            <button type="button" onClick={newChat} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[15px] text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground">
-              <Plus className="size-4" aria-hidden />New chat
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={toggleVoice} disabled={voice.state === "connecting"} aria-pressed={voice.state === "on"}
+              className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[15px] text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60", voice.state === "on" && "bg-critical-surface text-critical hover:bg-critical-surface hover:text-critical")}>
+              {voice.state === "on" ? <><PhoneOff className="size-4" aria-hidden />End voice</> : <><AudioLines className="size-4" aria-hidden />{voice.state === "connecting" ? "Connecting…" : "Talk"}</>}
             </button>
-          )}
+            {!empty && (
+              <button type="button" onClick={newChat} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[15px] text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground">
+                <Plus className="size-4" aria-hidden />New chat
+              </button>
+            )}
+          </div>
         </div>
+        {voice.state === "on" && <p role="status" className="border-t bg-muted px-5 py-1.5 text-center text-xs text-muted-foreground sm:px-8">Voice is on: just talk, and talk over the assistant to interrupt it. Answers and tables appear below.</p>}
+        {voice.error && <p role="alert" className="border-t bg-critical-surface px-5 py-1.5 text-center text-xs font-medium text-critical sm:px-8">{voice.error}</p>}
       </header>
 
       <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col px-4">

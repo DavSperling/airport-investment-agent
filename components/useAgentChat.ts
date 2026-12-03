@@ -43,13 +43,15 @@ export function useAgentChat(accessCode: string, onUnauthorized: () => void) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-40))); } catch { /* storage full or blocked: keep working without it */ }
   }, [messages, busy]);
 
-  const send = useCallback(async (text: string) => {
+  /** Resolves with the finished answer (the voice mode says it aloud), or undefined when nothing was sent. */
+  const send = useCallback(async (text: string): Promise<ChatMessage | undefined> => {
     const question = text.trim();
     if (!question || busy) return;
     const history = [...messages, { role: "user" as const, text: question, results: [], trace: [] }];
-    setMessages([...history, { role: "assistant", text: "", results: [], trace: [] }]);
     setBusy(true);
-    const patch = (fn: (m: ChatMessage) => ChatMessage) => setMessages((all) => [...all.slice(0, -1), fn(all[all.length - 1])]);
+    let answer: ChatMessage = { role: "assistant", text: "", results: [], trace: [] };
+    const patch = (fn: (m: ChatMessage) => ChatMessage) => { answer = fn(answer); setMessages((all) => [...all.slice(0, -1), fn(all[all.length - 1])]); };
+    setMessages([...history, answer]);
     abort.current = new AbortController();
     try {
       const res = await fetch("/api/chat", {
@@ -87,6 +89,7 @@ export function useAgentChat(accessCode: string, onUnauthorized: () => void) {
     } finally {
       setBusy(false);
     }
+    return answer;
   }, [accessCode, busy, messages, onUnauthorized]);
 
   const stop = useCallback(() => abort.current?.abort(), []);
