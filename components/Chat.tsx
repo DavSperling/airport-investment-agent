@@ -20,12 +20,11 @@ const EXAMPLES = [
   "What is the unmet flight demand in SFO airport and why?",
 ];
 
-/** The mark: a runway seen from above, with its centre line. Drawn here, in the ink colour, not borrowed from an icon set. */
+/** The mark: a runway between two taxiways, converging toward the horizon. Drawn here, in the ink colour. */
 function Mark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 20 24" className={className} aria-hidden>
-      <path d="M6.5 1.5h7l3 21h-13z" fill="currentColor" />
-      <path d="M10 4.5v3M10 10.5v3.5M10 17v3.5" stroke="var(--mark-ground, var(--background))" strokeWidth="1.6" strokeLinecap="round" />
+    <svg viewBox="0 0 24 15" className={className} fill="currentColor" aria-hidden>
+      <path d="M10.6 0h2.8l.6 15h-4zM7.2 5h2.7L7.6 15H0zM14.1 5h2.7L24 15h-7.6z" />
     </svg>
   );
 }
@@ -199,9 +198,9 @@ export function Chat({ scope }: { scope: string }) {
     <>
       <header className="sticky top-0 z-10 border-b bg-background">
         <div className="flex h-14 items-center justify-between gap-4 px-5 sm:px-8">
-          <h1 className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight">
+          <h1 className="flex items-center">
             <Mark className="h-5 w-auto" />
-            Airport Investment Intelligence
+            <span className="sr-only">Airport Investment Intelligence</span>
           </h1>
           {!empty && (
             <button type="button" onClick={newChat} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[15px] text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground">
@@ -216,7 +215,7 @@ export function Chat({ scope }: { scope: string }) {
         <AnimatePresence mode="popLayout" initial={false}>
           {empty && (
             <motion.div key="top" {...leave} className="flex flex-1 flex-col items-center justify-end pb-9 text-center">
-              <span className="mb-7 grid size-14 animate-rise-in place-items-center rounded-2xl bg-foreground text-background [--mark-ground:var(--foreground)]"><Mark className="h-7 w-auto" /></span>
+              <span className="mb-7 grid size-14 animate-rise-in place-items-center rounded-2xl bg-foreground text-background "><Mark className="h-6 w-auto" /></span>
               <h2 className="animate-rise-in text-[1.75rem] font-semibold tracking-[-0.02em] text-balance [animation-delay:60ms] sm:text-[2.25rem]">What do you want to know?</h2>
             </motion.div>
           )}
