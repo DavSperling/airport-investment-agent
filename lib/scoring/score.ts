@@ -1,0 +1,110 @@
+import { percentileRank, spillRate } from "./stats";
+import type { AirportMetrics, Distributions, Indicator, RouteRow, Tier, Weights } from "./types";
+
+export type CongestionLevel = "low" | "moderate" | "high" | "unknown";
+
+export const DEFAULT_WEIGHTS: Weights = { demand: 1, saturation: 1, risk: 1 };
+export const ALT_WEIGHTS: Weights[] = [
+  { demand: 0.6, saturation: 0.2, risk: 0.2 },
+  { demand: 0.2, saturation: 0.6, risk: 0.2 },
+];
+
+// Conventions, not published standards (see docs/DESIGN.md).
+export const THRESHOLDS = {
+  topQuartile: 75,
+  loadFactor: 0.8,
+  enplanementsPerGate: 100_000, // ACRP Report 25 worked example
+  departuresPerGateDay: 6.5, // ACRP Report 25 worked example
+  spillK: [0.2, 0.35] as const,
+  revenuePerPassengerUsd: [19, 20] as const,
+};
+
+/** Raw value of an indicator for one airport; null when an input is missing. */
+export function indicatorValue(m: AirportMetrics, i: Indicator): number | null {
+  switch (i) {
+    case "paxPerGate": return m.gates ? m.passengers12m / 2 / m.gates : null; // enplanements per gate
+    case "depPerGateDay": return m.gates ? m.departures12m / m.gates / 365 : null;
+    case "paxPerAcre": return m.acreage ? m.passengers12m / m.acreage : null;
+    default: return m[i];
+  }
+}
+
+/** Percentile among all US airports of the same hub size; null when the value or the peer group is missing. */
+export function indicatorPercentile(m: AirportMetrics, i: Indicator, dist: Distributions): number | null {
+  const v = indicatorValue(m, i), pop = dist[m.hub]?.[i];
+  return v === null || !pop || pop.length === 0 ? null : percentileRank(v, pop);
+}
+
+const DELAY: Indicator[] = ["taxiOutMin", "depDelayedShare", "nasDelayMinPerFlight"];
+
+export function congestionLevel(m: AirportMetrics, dist: Distributions): CongestionLevel {
+  const ps = DELAY.map((i) => indicatorPercentile(m, i, dist)).filter((p): p is number => p !== null);
+  if (ps.length === 0) return "unknown";
+  const n = ps.filter((p) => p >= THRESHOLDS.topQuartile).length;
+  return n >= 2 ? "high" : n === 1 ? "moderate" : "low";
+}
+
+export function hasSaturationSign(m: AirportMetrics): boolean {
+  const perGate = indicatorValue(m, "paxPerGate"), turns = indicatorValue(m, "depPerGateDay");
+  return m.loadFactor >= THRESHOLDS.loadFactor
+    || (perGate !== null && perGate > THRESHOLDS.enplanementsPerGate)
+    || (turns !== null && turns > THRESHOLDS.departuresPerGateDay);
+}
+
+export function tierOf(m: AirportMetrics, dist: Distributions): Tier {
+  const has = (t: string) => m.constraints.some((c) => c.type === t);
+  if (has("passenger_cap")) return "blocked";
+  if (has("slots") || (has("runway") && congestionLevel(m, dist) === "high")) return "airfield_or_slots";
+  const growing = (m.growth12m ?? 0) > 0 || (m.growthVs2019 ?? 0) > 0;
+  return growing && hasSaturationSign(m) ? "candidate" : "no_need";
+}
+
+const GROUPS: Record<keyof Weights, Indicator[]> = {
+  demand: ["passengers12m", "growthVs2019", "loadFactor"],
+  saturation: ["paxPerGate", "depPerGateDay", "taxiOutMin", "depDelayedShare", "nasDelayMinPerFlight"],
+  risk: ["topCarrierShare"],
+};
+
+/** 0..100. Depends only on the airport and the national distributions, never on the list it is queried with. */
+export function scoreAirport(m: AirportMetrics, dist: Distributions, weights: Weights = DEFAULT_WEIGHTS) {
+  const missing: Indicator[] = [];
+  const subScores = {} as Record<keyof Weights, number | null>;
+  for (const g of Object.keys(GROUPS) as (keyof Weights)[]) {
+    const ps: number[] = [];
+    for (const i of GROUPS[g]) {
+      const p = indicatorPercentile(m, i, dist);
+      if (p === null) missing.push(i);
+      else ps.push(g === "risk" ? 100 - p : p); // a dominant carrier is a risk: lower is better
+    }
+    subScores[g] = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null;
+  }
+  const combine = (w: Weights) => {
+    let num = 0, den = 0;
+    for (const g of Object.keys(GROUPS) as (keyof Weights)[]) {
+      const s = subScores[g], wg = Math.max(0, w[g]);
+      if (s !== null) { num += wg * s; den += wg; }
+    }
+    return den === 0 ? 0 : Math.round((num / den) * 10) / 10;
+  };
+  return { score: combine(weights), subScores, altScores: ALT_WEIGHTS.map(combine), missing };
+}
+
+/** Order-of-magnitude range of passengers turned away, from route load factors. */
+export function unmetDemand(routes: RouteRow[]) {
+  const [kLow, kHigh] = THRESHOLDS.spillK;
+  let low = 0, high = 0;
+  for (const r of routes) {
+    if (!r.passengerService || r.seats <= 0 || r.passengers <= 0) continue;
+    const lf = Math.min(r.passengers / r.seats, 0.99);
+    const a = spillRate(lf, kLow), b = spillRate(lf, kHigh);
+    low += (r.passengers * a) / (1 - a);
+    high += (r.passengers * b) / (1 - b);
+  }
+  const [rLow, rHigh] = THRESHOLDS.revenuePerPassengerUsd;
+  return { passengers: [Math.round(low), Math.round(high)], revenueUsd: [Math.round(low * rLow), Math.round(high * rHigh)] };
+}
+
+export function landAlert(m: AirportMetrics, dist: Distributions): boolean {
+  const p = indicatorPercentile(m, "paxPerAcre", dist);
+  return p !== null && p >= THRESHOLDS.topQuartile;
+}
