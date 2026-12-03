@@ -24,7 +24,7 @@ browser ── POST /api/voice, /api/speak ──> OpenAI (voice session key, re
 ```
 
 - `lib/scoring` holds every formula and is unit-tested.
-- `lib/agent/loop.ts` is a hand-written tool-use loop (about 50 lines) on the Anthropic SDK: ask Claude, validate each tool input with Zod, run it, send the results back, at most 8 rounds.
+- `lib/agent/loop.ts` is a hand-written tool-use loop (about 80 lines) on the Anthropic SDK: ask Claude, validate each tool input with Zod, run it, send the results back, at most 8 rounds.
 
 ## 3. Data
 
@@ -93,7 +93,7 @@ Each indicator is a percentile among **all US airports of the same hub size**, s
 - **Gate counts from open data.** No official dataset counts gates, so they come from OpenStreetMap and, at small hubs where the map is too incomplete, from published figures. Hubs are judged on what each gate boards, which looks at the terminal rather than at the planes.
 - **Follow-ups stay grounded in code.** The browser sends back the text of the conversation, and the agent calls its tools again for anything new, so new figures come from code, not from the model's memory. This costs a few seconds per follow-up.
 - **Capability-shaped tools.** The five data tools follow capabilities, not the four example questions: more tool calls per answer, in exchange for an agent that survives unplanned questions.
-- **A hand-written loop, no framework.** About 15 more lines than the SDK's beta tool runner, and every step of the AI's involvement is readable.
+- **A hand-written loop, no framework.** A little longer than the SDK's beta tool runner, and every step of the AI's involvement is readable, the fallback to a second model included.
 
 ## 7. Evaluation
 
