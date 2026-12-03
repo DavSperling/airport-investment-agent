@@ -132,16 +132,36 @@ function Assistant({ message, streaming, last, asking }: { message: ChatMessage;
     const mine = reading;
     const text = message.text.replace(/[*_#`|]/g, "");
     setSpeaking(true);
+    const download = new AbortController();
     try {
       const res = await fetch("/api/speak", {
-        method: "POST", body: JSON.stringify({ text: text.slice(0, 4000) }),
+        method: "POST", signal: download.signal, body: JSON.stringify({ text: text.slice(0, 4000) }),
         headers: { "Content-Type": "application/json", "x-access-code": code, "x-openai-key": sessionStorage.getItem("openai-key") ?? "" },
       });
-      if (!res.ok) throw new Error("no server voice");
-      // shortcut: the whole clip is downloaded before it plays (about a second for a short answer); stream it if answers get long.
-      const audio = new Audio(URL.createObjectURL(await res.blob()));
-      if (mine !== reading) return;
-      stopAudio = () => { audio.pause(); setSpeaking(false); };
+      if (!res.ok || !res.body) throw new Error("no server voice");
+      const audio = new Audio();
+      if (typeof MediaSource !== "undefined" && MediaSource.isTypeSupported("audio/mpeg")) {
+        // Play while the clip is still arriving: the voice starts after the first second of audio, not after the whole answer.
+        const source = new MediaSource();
+        audio.src = URL.createObjectURL(source);
+        source.addEventListener("sourceopen", async () => {
+          try {
+            const buffer = source.addSourceBuffer("audio/mpeg");
+            const reader = res.body!.getReader();
+            for (;;) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buffer.appendBuffer(value);
+              await new Promise((next) => buffer.addEventListener("updateend", next, { once: true }));
+            }
+            if (source.readyState === "open") source.endOfStream();
+          } catch { /* reading was stopped, or the clip was cut short: what arrived has been played */ }
+        }, { once: true });
+      } else {
+        audio.src = URL.createObjectURL(await res.blob());
+      }
+      if (mine !== reading) { download.abort(); return; }
+      stopAudio = () => { audio.pause(); download.abort(); setSpeaking(false); };
       audio.onended = audio.onerror = () => setSpeaking(false);
       await audio.play();
     } catch {
