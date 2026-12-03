@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { ArrowUp, ChevronDown, Mic, Square, Volume2 } from "lucide-react";
+import { ArrowUp, ChevronDown, Mic, Plus, Square, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useAccess } from "./AccessGate";
@@ -94,9 +94,9 @@ function Assistant({ message, streaming, last }: { message: ChatMessage; streami
   );
 }
 
-export function Chat() {
-  const { code, reset } = useAccess();
-  const { messages, busy, send, stop } = useAgentChat(code, reset);
+export function Chat({ scope }: { scope: string }) {
+  const { code, reset: forgetCode } = useAccess();
+  const { messages, busy, send, stop, reset } = useAgentChat(code, forgetCode);
   const [draft, setDraft] = useState("");
   const [listening, setListening] = useState(false);
   const [canListen, setCanListen] = useState(false);
@@ -125,7 +125,19 @@ export function Chat() {
     recognition.current = r; setListening(true); r.start();
   };
 
+  const newChat = () => { window.speechSynthesis?.cancel(); reset(); setDraft(""); window.scrollTo({ top: 0 }); };
+
   return (
+    <>
+    <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
+      <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-4 px-4 py-2.5">
+        <div className="min-w-0">
+          <h1 className="font-semibold tracking-tight">Airport Investment Intelligence</h1>
+          <p className="truncate text-xs text-muted-foreground">{scope}</p>
+        </div>
+        {messages.length > 0 && <Button type="button" variant="outline" size="sm" onClick={newChat}><Plus aria-hidden /> New chat</Button>}
+      </div>
+    </header>
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4">
       <div className="flex-1 space-y-8 py-8" aria-live="polite">
         {messages.length === 0 && (
@@ -142,9 +154,9 @@ export function Chat() {
           </div>
         )}
         {messages.map((m, i) => m.role === "user"
-          ? <div key={i} ref={i === messages.length - 2 ? lastQuestion : undefined} className="flex scroll-mt-4 justify-end"><p className="max-w-[85%] rounded-2xl bg-primary px-4 py-2.5 text-[15px] whitespace-pre-wrap text-primary-foreground">{m.text}</p></div>
+          ? <div key={i} ref={i === messages.length - 2 ? lastQuestion : undefined} className="flex scroll-mt-20 justify-end"><p className="max-w-[85%] rounded-2xl bg-primary px-4 py-2.5 text-[15px] whitespace-pre-wrap text-primary-foreground">{m.text}</p></div>
           // The newest answer reserves most of a screen, so its question can sit at the top before the text arrives.
-          : <div key={i} className={i === messages.length - 1 ? "min-h-[calc(100dvh-14rem)]" : undefined}><Assistant message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} /></div>)}
+          : <div key={i} className={i === messages.length - 1 ? "min-h-[calc(100dvh-16rem)]" : undefined}><Assistant message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} /></div>)}
       </div>
 
       <form className="sticky bottom-0 bg-background pt-2 pb-4" onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
@@ -166,5 +178,6 @@ export function Chat() {
         <p className="mt-2 text-center text-xs text-muted-foreground">A screening tool, not investment advice. Open &ldquo;Assumptions, limits and sources&rdquo; under each table.</p>
       </form>
     </div>
+    </>
   );
 }

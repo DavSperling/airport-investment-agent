@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ToolResult } from "@/lib/scoring/types";
 
 export interface TraceStep { name: string; input: unknown; error?: string }
@@ -13,11 +13,27 @@ type Event =
   | { type: "error"; message: string }
   | { type: "done" };
 
+const STORAGE_KEY = "airport-agent-chat-v1";
+
 /** Chat state plus streaming from /api/chat (newline-delimited JSON events). */
 export function useAgentChat(accessCode: string, onUnauthorized: () => void) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  const loaded = useRef(false);
+
+  // The conversation lives in this browser only, so a refresh keeps it. Nothing is stored on the server.
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]") as ChatMessage[];
+      if (Array.isArray(saved) && saved.length) setMessages(saved);
+    } catch { /* unreadable storage: start empty */ }
+    loaded.current = true;
+  }, []);
+  useEffect(() => {
+    if (!loaded.current || busy) return; // never save a half-streamed answer
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-40))); } catch { /* storage full or blocked: keep working without it */ }
+  }, [messages, busy]);
 
   const send = useCallback(async (text: string) => {
     const question = text.trim();
@@ -63,5 +79,6 @@ export function useAgentChat(accessCode: string, onUnauthorized: () => void) {
   }, [accessCode, busy, messages, onUnauthorized]);
 
   const stop = useCallback(() => abort.current?.abort(), []);
-  return { messages, busy, send, stop };
+  const reset = useCallback(() => { abort.current?.abort(); setMessages([]); }, []);
+  return { messages, busy, send, stop, reset };
 }
