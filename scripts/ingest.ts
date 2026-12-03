@@ -223,6 +223,9 @@ async function main() {
     const v = indicatorValue(a, i);
     if (v !== null && Number.isFinite(v)) (distributions[a.hub][i] ??= []).push(v);
   }
+  // Land pressure is physical, not relative to hub size: one national peer group, repeated under each hub size.
+  const acres = Object.values(distributions).flatMap((h) => h.paxPerAcre ?? []);
+  for (const h of Object.values(distributions)) h.paxPerAcre = [...acres];
   for (const h of Object.values(distributions)) for (const arr of Object.values(h)) arr!.sort((x, y) => x - y);
 
   const keep = new Set(airports.map((a) => a.code));

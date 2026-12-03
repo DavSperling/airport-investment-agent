@@ -93,7 +93,7 @@ const metricsTool = {
         `Congestion is "high" when at least two of the three delay measures are in the top quarter of the peer group, "moderate" for one. This rule is a convention, not a published standard.`,
         "Delays cover domestic flights of US reporting carriers only; international and cargo flights are not in the on-time data.",
         "Gates are hand-entered for a few airports; where missing, terminal saturation is not measurable.",
-        "Land area is the whole airport property, runways included, so passengers per acre is a coarse signal.",
+        "Land area is the whole airport property, runways included, so passengers per acre is a coarse signal. Its percentile is among all US commercial airports, whatever their size.",
       ],
       data_as_of: `traffic ${latestMonth ? "through " + latestMonth.slice(0, 7) : meta.traffic_window}; delays ${meta.delays_window}`,
       sources: [SOURCES.traffic, SOURCES.delays, SOURCES.facilities, SOURCES.manual],
