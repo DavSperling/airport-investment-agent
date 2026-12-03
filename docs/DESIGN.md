@@ -53,7 +53,7 @@ All sources are public and keyless. Only the first is called while a question is
 | Candidate | Traffic growing (over 12 months or since 2019), a saturation sign, no hard limit |
 | No clear need | Everything else |
 
-Saturation sign: at the 145 hubs, which carry 97% of US passengers, each gate boards more passengers a year than the median gate at hubs of the same size. Gates are counted in OpenStreetMap at large and medium hubs (65 of 66; counts are usually within 10% of the published figure, and the largest gaps found were about 25%). At small hubs, where the map is too incomplete, they are published figures collected one by one, each with its source link (70 of 79). Nashville and Austin, where each gate boards over 250,000 passengers a year, come out as candidates; Washington Dulles, at 105,000, does not. At non-hub airports, and at the ten hubs with no count, the sign is a load factor of at least 80%.
+Saturation sign: at the 145 hubs, which carry 97% of US passengers, each gate boards more passengers a year than the median gate at hubs of the same size. Gates are counted in OpenStreetMap at large and medium hubs (65 of 66). At small hubs, where the map is too incomplete, they are published figures collected one by one, each with its source link (70 of 79). Nashville and Austin, where each gate boards over 250,000 passengers a year, come out as candidates; Washington Dulles, at 105,000, does not. At non-hub airports, and at the ten hubs with no count, the sign is a load factor of at least 80%.
 
 **Step 2 — score, 0 to 100.** Weighted mean of three sub-scores, equal weights by default, each shown under the score:
 
@@ -82,9 +82,7 @@ Each indicator is a percentile among **all US airports of the same hub size**, s
 | Ask the analyst for a missing project figure | Claude decides when; the question and its answers are a tool call, validated like any other |
 | Re-rank when the analyst changes weights | Code only |
 
-The five data tools are shaped by capability, not by the four example questions, so the agent can combine them on questions it was not built around.
-
-**Fallback.** If a call to Claude fails, the same loop continues on an OpenAI model, with the same prompt and the same tools. Only the model that chooses and explains changes: every figure still comes from the same code.
+**Fallback.** If a call to Claude fails, the same loop continues on an OpenAI model with the same prompt and tools: every figure still comes from the same code.
 
 **Voice.** The same agent can be spoken to. An OpenAI realtime voice model, connected over WebRTC, listens and speaks; it is instructed to know nothing about airports and to send every airport question through one tool, `ask_analyst`, to the Claude agent, so a spoken figure comes from the same code as a written one.
 
@@ -92,23 +90,23 @@ The five data tools are shaped by capability, not by the four example questions,
 
 - **Preloaded files and one live API.** Route and flight data exist only as downloads, so they are aggregated ahead of time and no answer waits on a large download; traffic is refreshed live from the BTS API. The note under the message box shows the period covered.
 - **Tiers before a score.** A weighted average would let strong demand hide a legal cap.
-- **Gate counts from open data, where they are reliable.** No official dataset counts gates, so they come from OpenStreetMap at large and medium hubs and, at small hubs where the map is too incomplete (2 gates mapped at Jackson Hole, which has 11), from published figures. Hubs are judged on how much each gate boards, which looks at the terminal itself rather than at the planes; non-hub airports keep the load-factor rule.
+- **Gate counts from open data.** No official dataset counts gates, so they come from OpenStreetMap and, at small hubs where the map is too incomplete, from published figures. Hubs are judged on what each gate boards, which looks at the terminal rather than at the planes.
 - **Follow-ups stay grounded in code.** The browser sends back the text of the conversation, and the agent calls its tools again for anything new, so new figures come from code, not from the model's memory. This costs a few seconds per follow-up.
-- **Capability-shaped tools.** More tool calls per answer, in exchange for an agent that survives unplanned questions.
+- **Capability-shaped tools.** The five data tools follow capabilities, not the four example questions: more tool calls per answer, in exchange for an agent that survives unplanned questions.
 - **A hand-written loop, no framework.** About 15 more lines than the SDK's beta tool runner, and every step of the AI's involvement is readable.
 
 ## 7. Evaluation
 
 - `npm test`: unit tests on scoring, payback, tools, the data fallback and the access check.
-- `npm run eval`: the real agent on fifteen questions, eleven of them outside the brief's four examples, including one that checks it asks for project figures before assuming them. Code checks that the expected tools were called and that the figures in the answer trace to a tool result; whole numbers up to 100 and years are left to a second model call, which grades faithfulness and stated uncertainty. Current result: 15 of 15 pass; the judge's criticisms are in `evals/REPORT.md`, unedited.
+- `npm run eval`: the real agent on twenty-one questions: the brief's four, eleven others, and six traps (an injected instruction, a false premise, a fake authority, a change of role, pressure to recommend, a request to do the arithmetic itself). Code checks that the expected tools were called and that the figures in the answer trace to a tool result or to the question; whole numbers up to 100 and years are left to a second model call, which grades faithfulness and stated uncertainty. Current result: 21 of 21 pass; the judge's criticisms are in `evals/REPORT.md`, unedited.
 
 ## 8. Scope and assumptions
 
 Every result carries its own assumptions, data period and sources in the interface. The main ones:
 
 - **A screen, upstream of a valuation.** It tells the analyst where to look first and why. Lease terms, fares and rate of return belong to the study that follows.
-- **Explicit rules.** The tier rules, top-quarter cut-offs, median gate use and 80% load factor are conventions of this tool, stated in each result that uses them and set in one place in the code, so they are easy to challenge and change.
-- **Gate counts.** Gate use also reflects aircraft size and turnaround times, and OpenStreetMap can include remote stands or miss recent gates. A hub within 15% of the cut-off is therefore flagged, since an error in the count could change its tier: 52 of the 135 hubs with a count today. Between a count 10% too low and 10% too high, a hub's score moves by about 3 points.
+- **Explicit rules.** The tier rules, top-quarter cut-offs, median gate use and 80% load factor are conventions of this tool, stated in each result that uses them and set in one place in the code.
+- **Gate counts.** Gate use also reflects aircraft size and turnaround times, and OpenStreetMap counts are usually within 10% of the published figure, at most about 25% off (remote stands, recent gates). A hub within 15% of the cut-off is therefore flagged, since an error in the count could change its tier: 52 of the 135 hubs with a count today. Between a count 10% too low and 10% too high, a hub's score moves by about 3 points.
 - **Payback** is deliberately simple: no operating cost, financing or construction period. It gives the earliest year the project can pay back, the first test before a full model. Its typical values (cost per gate, revenue per passenger, 2.5% growth) come from public announcements and FAA data and are always labelled as assumed.
 - **Data coverage.** Delays cover domestic flights of US reporting carriers; passenger figures are departing passengers; land area is the whole property, runways included.
 

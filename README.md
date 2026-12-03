@@ -24,7 +24,7 @@ npm run dev                  # http://localhost:3000
 | Command | What it does |
 |---|---|
 | `npm test` | Unit tests: scoring, tools, data fallback, access check |
-| `npm run eval` | Runs the real agent on fifteen questions and writes `evals/REPORT.md` (spends API credit) |
+| `npm run eval` | Runs the real agent on twenty-one questions and writes `evals/REPORT.md` (spends API credit) |
 | `npm run ingest` | Re-downloads BTS data (about 370 MB, a few minutes) and rebuilds `data/*.json`; needs `unzip` |
 
 ## Layout

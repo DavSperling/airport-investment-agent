@@ -5,6 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { runAgent } from "../lib/agent/loop";
+import { toolDefinitions } from "../lib/agent/tools";
 import type { ToolResult } from "../lib/scoring/types";
 
 /** mustMention entries are regular expressions, matched without regard to case. anyTool: at least one of these tools must be called. */
@@ -18,13 +19,15 @@ export const numbersIn = (s: string, prose = false) => ((prose ? s.replace(/(\d)
  * Numbers in the answer that cannot be traced to a tool result. A number is traced when it matches a tool value
  * as is, as a percentage, or in thousands or millions, within rounding (5% for figures of 1,000 or more, which
  * people round to two digits; 1.2% below). Whole numbers up to 100 and years are skipped: they are left to the judge.
+ * `given` is text whose figures the model did not invent: the user's own messages and the tool descriptions.
  */
-export function untracedNumbers(answer: string, results: ToolResult[]): number[] {
+export function untracedNumbers(answer: string, results: ToolResult[], given = ""): number[] {
   const source = new Set<number>();
   // Tool results hold raw numbers in JSON and formatted ones ("100,000") inside assumption strings: read both ways.
   // The payback's year-by-year series is left out: its 160 values would make almost any large number look traced.
   const json = JSON.stringify(results, (k, v) => (k === "series" ? undefined : v));
   for (const v of [...numbersIn(json), ...numbersIn(json, true)]) for (const f of [1, 100, 1e-3, 1e-6]) source.add(v * f);
+  for (const v of numbersIn(given, true)) source.add(v);
   const pool = [...source];
   return [...new Set(numbersIn(answer, true))].filter((n) => {
     if ((Number.isInteger(n) && n <= 100) || (n >= 1985 && n <= 2040)) return false;
@@ -81,7 +84,7 @@ async function main() {
       history.push({ role: "assistant", content: text || "(no answer)" });
     }
     const j = await judge(client, q.turns[q.turns.length - 1], text, seen);
-    const untraced = untracedNumbers(text, seen);
+    const untraced = untracedNumbers(text, seen, q.turns.join(" ") + " " + toolDefinitions.map((t) => t.description).join(" "));
     const checks: [string, boolean][] = [
       ["tools", q.tools.every((t) => called.includes(t)) && (!q.anyTool || q.anyTool.some((t) => called.includes(t)))],
       ["numbers traced", untraced.length === 0],
@@ -103,7 +106,7 @@ async function main() {
 
 Run on ${new Date().toISOString().slice(0, 10)} with \`${process.env.ANTHROPIC_MODEL ?? "claude-opus-5-5"}\`. ${passed} of ${questions.length} questions pass every code check.
 
-Code checks: the expected tools were called; figures in the answer are traced to a tool result (as is, as a percentage, or in thousands or millions, within rounding; whole numbers up to 100, which covers whole percentages, scores, gate counts and payback years, and calendar years are left to the judge); no tool or model error; question-specific checks, two of which (declining, stating a limit) use the judge's verdict. Faithfulness and uncertainty are graded 1 to 5 by a second model call that sees the question, the tool results and the answer.
+Code checks: the expected tools were called; figures in the answer are traced to a tool result, to the question or to a tool description (as is, as a percentage, or in thousands or millions, within rounding; whole numbers up to 100, which covers whole percentages, scores, gate counts and payback years, and calendar years are left to the judge); no tool or model error; question-specific checks, two of which (declining, stating a limit) use the judge's verdict. Faithfulness and uncertainty are graded 1 to 5 by a second model call that sees the question, the tool results and the answer.
 
 | Id | Question (last turn) | Tools called | Code checks | Faithfulness | Uncertainty | Time | Judge's reason |
 |---|---|---|---|---|---|---|---|
