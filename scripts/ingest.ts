@@ -25,6 +25,11 @@ const window12 = (end: { year: number; month: number }, shiftYears = 0) => {
 const fromYm = (n: number) => ({ year: Math.floor(n / 12), month: (n % 12) + 1 });
 const iso = (n: number) => `${fromYm(n).year}-${String(fromYm(n).month).padStart(2, "0")}`;
 
+// Airports whose code changed inside the window. The API already reports the whole history under the new code;
+// the downloaded files keep the old one for the months before the change.
+const RECODED: Record<string, string> = { PBI: "DJT" };
+const current = (code: string) => RECODED[code] ?? code;
+
 /** Splits one CSV line, honouring double quotes. */
 export function splitCsv(line: string): string[] {
   const out: string[] = [];
@@ -141,7 +146,7 @@ async function routes(w: { first: number; last: number }) {
       const n = ym(+get("YEAR"), +get("MONTH"));
       const dep = +get("DEPARTURES_PERFORMED");
       if (n < w.first || n > w.last || dep <= 0) return;
-      const origin = get("ORIGIN"), dest = get("DEST"), carrier = get("UNIQUE_CARRIER");
+      const origin = current(get("ORIGIN")), dest = current(get("DEST")), carrier = get("UNIQUE_CARRIER");
       const pax = get("CLASS") === "F" || get("CLASS") === "L"; // F scheduled, L non-scheduled passenger service; G and P are all-cargo
       const key = `${dest}|${carrier}|${pax ? 1 : 0}`;
       const byOrigin = agg.get(origin) ?? new Map<string, RouteRow>();
@@ -165,17 +170,33 @@ async function delays(w: { first: number; last: number }) {
     const file = fileOf(n);
     await eachZipRow(file, ["T_*.csv", "On_Time*.csv"], (get) => {
       if (+get("CANCELLED") === 1) return;
-      const d = agg.get(get("ORIGIN")) ?? { flights: 0, taxiOut: 0, taxiN: 0, late: 0, nasMin: 0 };
+      const origin = current(get("ORIGIN"));
+      const d = agg.get(origin) ?? { flights: 0, taxiOut: 0, taxiN: 0, late: 0, nasMin: 0 };
       d.flights++;
       const taxi = get("TAXI_OUT");
       if (taxi !== "") { d.taxiOut += +taxi; d.taxiN++; }
       if (+get("DEP_DEL15") === 1) d.late++;
       d.nasMin += +get("NAS_DELAY") || 0;
-      agg.set(get("ORIGIN"), d);
+      agg.set(origin, d);
     });
     console.log(`  on-time ${iso(n)} done`);
   }
   return agg;
+}
+
+// ---------- 5. Gates (OpenStreetMap, queried through the QLever SPARQL API) ----------
+/** Gates mapped inside each airport's boundary, by IATA code. Data (c) OpenStreetMap contributors, ODbL. */
+async function gateCounts(): Promise<Map<string, number>> {
+  const query = `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:> PREFIX ogc: <http://www.opengis.net/rdf#>
+SELECT ?iata (COUNT(DISTINCT ?g) AS ?gates) WHERE { ?a osmkey:aeroway "aerodrome" ; osmkey:iata ?iata . ?a ogc:sfContains ?g . ?g osmkey:aeroway "gate" } GROUP BY ?iata`;
+  const res = await fetch("https://qlever.dev/api/osm-planet?" + new URLSearchParams({ query }), { headers: { ...UA, Accept: "text/csv" } });
+  if (!res.ok) throw new Error(`${res.status} from the QLever OpenStreetMap API`);
+  const out = new Map<string, number>();
+  for (const line of (await res.text()).trim().split("\n").slice(1)) {
+    const [iata, n] = line.trim().split(",");
+    out.set(current(iata), Math.max(+n || 0, out.get(current(iata)) ?? 0)); // two mapped airfields can share a code: keep the larger
+  }
+  return out;
 }
 
 // ---------- Assemble ----------
@@ -191,8 +212,9 @@ async function main() {
   const rts = await routes(tw);
   console.log("delays…");
   const dly = await delays(ow);
+  console.log("gates…");
+  const gts = await gateCounts();
 
-  const gates = JSON.parse(readFileSync("data/gates.json", "utf8")) as Record<string, { gates: number }>;
   const constraints = JSON.parse(readFileSync("data/constraints.json", "utf8")) as Record<string, Constraint[]>;
 
   // FAA hub definition: share of national enplanements. Only airports located in the facilities file (US) count.
@@ -201,7 +223,7 @@ async function main() {
   const hubOf = (p: number): HubSize => (p / national >= 0.01 ? "large" : p / national >= 0.0025 ? "medium" : p / national >= 0.0005 ? "small" : "nonhub");
   const growth = (now: number, then?: number) => (then && then >= 10_000 ? now / then - 1 : null);
 
-  const airports: AirportMetrics[] = us.map(([code, t]) => {
+  const airports: Omit<AirportMetrics, "unmetPassengers">[] = us.map(([code, t]) => {
     const f = fac.get(code)!, d = dly.get(code), rows = [...(rts.get(code)?.values() ?? [])];
     return {
       code, name: f.name, state: f.state, hub: hubOf(t.passengers),
@@ -212,15 +234,15 @@ async function main() {
       taxiOutMin: d && d.taxiN >= 500 ? d.taxiOut / d.taxiN : null, // fewer than 500 reported flights a year is too thin to compare
       depDelayedShare: d && d.flights >= 500 ? d.late / d.flights : null,
       nasDelayMinPerFlight: d && d.flights >= 500 ? d.nasMin / d.flights : null,
-      gates: gates[code]?.gates ?? null, acreage: f.acreage,
+      acreage: f.acreage, gates: gts.get(code) || null,
       topCarrierShare: topCarrierShare(rows), constraints: constraints[code] ?? [],
     };
   }).sort((a, b) => b.passengers12m - a.passengers12m);
 
-  const INDICATORS: Indicator[] = ["passengers12m", "growthVs2019", "loadFactor", "taxiOutMin", "depDelayedShare", "nasDelayMinPerFlight", "paxPerAcre", "topCarrierShare"];
+  const INDICATORS: Indicator[] = ["passengers12m", "growthVs2019", "loadFactor", "taxiOutMin", "depDelayedShare", "nasDelayMinPerFlight", "paxPerAcre", "paxPerGate", "topCarrierShare"];
   const distributions = { large: {}, medium: {}, small: {}, nonhub: {} } as Distributions;
   for (const a of airports) for (const i of INDICATORS) {
-    const v = indicatorValue(a, i);
+    const v = indicatorValue({ ...a, unmetPassengers: null }, i); // unmet passengers are ranked at load, in lib/data/store.ts
     if (v !== null && Number.isFinite(v)) (distributions[a.hub][i] ??= []).push(v);
   }
   // Land pressure is physical, not relative to hub size, so every airport is compared with the same group: the large
@@ -243,6 +265,12 @@ async function main() {
   assert(by.get("SFO")!.taxiOutMin! > by.get("SNA")!.taxiOutMin!, "SFO should taxi longer than SNA");
   assert((distributions.large.loadFactor?.length ?? 0) >= 25, "large-hub distribution too small");
   assert(routesOut.ANC?.length > 50, "ANC routes missing");
+  assert(airports.filter((a) => (a.hub === "large" || a.hub === "medium") && a.gates).length >= 60, "gate counts missing for most hubs");
+  // Routes must add up to the airport's own traffic: a recoded airport would otherwise keep only part of its year.
+  for (const a of airports) {
+    const dep = (routesOut[a.code] ?? []).reduce((s, r) => s + (r[5] as number), 0);
+    assert(Math.abs(dep - a.departures12m) <= 0.02 * a.departures12m, `${a.code}: routes give ${dep} departures, traffic gives ${a.departures12m}`);
+  }
 
   const write = (name: string, v: unknown) => { writeFileSync(`data/${name}`, JSON.stringify(v)); console.log(`  wrote data/${name} (${(JSON.stringify(v).length / 1e6).toFixed(2)} MB)`); };
   write("airports.json", airports);

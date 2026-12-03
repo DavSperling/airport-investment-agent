@@ -43,8 +43,8 @@ function AirportList({ result, open }: { result: ToolResult; open: boolean }) {
 // ---------- metrics ----------
 type MetricsRow = AirportMetrics & {
   congestion: "low" | "moderate" | "high" | "unknown";
-  percentiles: Record<"taxiOutMin" | "depDelayedShare" | "nasDelayMinPerFlight" | "loadFactor" | "paxPerAcre", number | null>;
-  enplanementsPerGate: number | null; departuresPerGateDay: number | null; passengersPerAcre: number | null; landAlert: boolean;
+  percentiles: Record<"taxiOutMin" | "depDelayedShare" | "nasDelayMinPerFlight" | "loadFactor" | "paxPerAcre" | "paxPerGate", number | null>;
+  passengersPerAcre: number | null; landAlert: boolean; passengersPerGate: number | null;
 };
 const CONGESTION: Record<MetricsRow["congestion"], { label: string; tone: "critical" | "warn" | "neutral"; icon: LucideIcon }> = {
   high: { label: "High congestion", tone: "critical", icon: OctagonAlert }, moderate: { label: "Moderate congestion", tone: "warn", icon: TriangleAlert },
@@ -93,6 +93,7 @@ function Metrics({ result, open }: { result: ToolResult; open: boolean }) {
             {line("Late departures", "15 minutes or more", (r) => <Ranked value={pct(r.depDelayedShare)} percentile={r.percentiles.depDelayedShare} peers={peers(r)} />)}
             {line("Delay caused by air traffic", "Minutes per flight", (r) => <Ranked value={r.nasDelayMinPerFlight == null ? "n/a" : `${r.nasDelayMinPerFlight.toFixed(1)} min`} percentile={r.percentiles.nasDelayMinPerFlight} peers={peers(r)} />)}
             {line("How full the planes are", "Seats filled", (r) => <Ranked value={pct(r.loadFactor)} percentile={r.percentiles.loadFactor} peers={peers(r)} />)}
+            {line("How busy the gates are", "Passengers boarded per gate a year", (r) => <Ranked value={r.passengersPerGate == null ? "n/a" : `${int(r.passengersPerGate)} (${r.gates} gates)`} percentile={r.percentiles.paxPerGate} peers={peers(r)} />)}
             {line("Hard limits", "Legal or physical", (r) => <div className="text-sm"><ConstraintList items={r.constraints} /></div>)}
           </TableBody>
         </Table>
@@ -105,9 +106,6 @@ function Metrics({ result, open }: { result: ToolResult; open: boolean }) {
               {plain("Departing passengers, 12 months", (r) => int(r.passengers12m))}
               {plain("Change since 2019", (r) => signed(r.growthVs2019))}
               {plain("Change over 12 months", (r) => signed(r.growth12m))}
-              {plain("Gates", (r) => (r.gates == null ? "not recorded" : int(r.gates)))}
-              {plain("Passengers boarded per gate, per year", (r) => int(r.enplanementsPerGate))}
-              {plain("Departures per gate, per day", (r) => (r.departuresPerGateDay == null ? "n/a" : r.departuresPerGateDay.toFixed(1)))}
               {plain("Passengers per acre of land", (r) => <>{int(r.passengersPerAcre)}{r.landAlert && <span className="ml-2 inline-flex"><StatusChip tone="warn" icon={TriangleAlert}>Tight site</StatusChip></span>}</>)}
               {plain("Largest airline's share of departures", (r) => pct(r.topCarrierShare, 0))}
             </TableBody>
@@ -215,7 +213,6 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
                 {millions(r.unmetDemand.passengers[0])} to {millions(r.unmetDemand.passengers[1])} passengers a year (rough estimate)
               </span>
               {r.landAlert && <span className="flex items-center gap-1 font-medium text-warn"><TriangleAlert className="size-3" aria-hidden />Tight site: costlier to extend</span>}
-              {r.missing.includes("paxPerGate") && <span>Gate count not on file</span>}
             </div>
           </motion.li>
         ))}
@@ -223,16 +220,16 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
       {more}
       <Disclosure label="Try other priorities">
         <div className="grid gap-5 sm:grid-cols-3">
-          {slider("demand", "Demand", "Traffic, growth, full planes")}
-          {slider("saturation", "Crowding", "Delays and gate use")}
-          {slider("risk", "Airline spread", "Not dependent on one airline")}
+          {slider("demand", "Demand", "Traffic, growth since 2019")}
+          {slider("saturation", "Passenger pressure", "Full planes, passengers turned away")}
+          {slider("risk", "Low risk", "Several airlines, airfield not congested")}
         </div>
         <p className="mt-3 text-xs text-muted-foreground" role="status">
           {failed ? "Could not recompute. Showing the previous ranking." : "Move a slider: the scores above are recomputed by code, with no call to the AI model. Labels do not change, only the order within each label."}
         </p>
         <div className="mt-3 overflow-x-auto">
           <Table>
-            <TableHeader><TableRow><TableHead>Score if you favour…</TableHead><TableHead className={num}>Your setting</TableHead><TableHead className={num}>Demand</TableHead><TableHead className={num}>Crowding</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Score if you favour…</TableHead><TableHead className={num}>Your setting</TableHead><TableHead className={num}>Demand</TableHead><TableHead className={num}>Passenger pressure</TableHead></TableRow></TableHeader>
             <TableBody>
               {data.rows.map((r) => (
                 <TableRow key={r.code}><TableCell className="font-medium">{r.code}</TableCell><TableCell className={num}>{r.score.toFixed(0)}</TableCell><TableCell className={num}>{r.altScores.demandHeavy.toFixed(0)}</TableCell><TableCell className={num}>{r.altScores.saturationHeavy.toFixed(0)}</TableCell></TableRow>

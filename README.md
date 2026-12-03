@@ -1,6 +1,6 @@
 # Airport Investment Intelligence Agent
 
-A chat agent that screens US airports for terminal-investment potential. Claude chooses the analysis and explains it; every figure, tier and ranking is computed by code from public BTS data.
+A chat agent that screens US airports for terminal-investment potential. Claude chooses the analysis and explains it; every figure, tier and ranking is computed by code from public BTS and OpenStreetMap data.
 
 Design and scoring methodology: [docs/DESIGN.md](docs/DESIGN.md). Agent evaluation: [evals/REPORT.md](evals/REPORT.md).
 

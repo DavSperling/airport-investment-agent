@@ -6,14 +6,14 @@ const range = (min: number, max: number) => Array.from({ length: 100 }, (_, i) =
 const pop: Record<Indicator, number[]> = {
   passengers12m: range(1e6, 1e8), growthVs2019: range(-0.3, 0.3), loadFactor: range(0.6, 0.9),
   taxiOutMin: range(10, 30), depDelayedShare: range(0.1, 0.3), nasDelayMinPerFlight: range(1, 6),
-  paxPerGate: range(20_000, 150_000), depPerGateDay: range(1, 9), paxPerAcre: range(500, 25_000), topCarrierShare: range(0.2, 0.9),
+  paxPerAcre: range(500, 25_000), paxPerGate: range(50_000, 300_000), topCarrierShare: range(0.2, 0.9), unmetPassengers: range(0, 3e6),
 };
 const dist: Distributions = { large: pop, medium: pop, small: pop, nonhub: pop };
 
 const m = (o: Partial<AirportMetrics> = {}): AirportMetrics => ({
   code: "TST", name: "Test", state: "CA", hub: "large", passengers12m: 1.5e7, departures12m: 200_000,
   growthVs2019: 0, growth12m: 0, loadFactor: 0.75, taxiOutMin: 15, depDelayedShare: 0.15, nasDelayMinPerFlight: 2,
-  gates: 200, acreage: 3000, topCarrierShare: 0.4, constraints: [], ...o,
+  acreage: 3000, gates: null, topCarrierShare: 0.4, unmetPassengers: 500_000, constraints: [], ...o,
 });
 const HIGH = { taxiOutMin: 29, depDelayedShare: 0.29, nasDelayMinPerFlight: 5.9 };
 const LOW = { taxiOutMin: 11, depDelayedShare: 0.11, nasDelayMinPerFlight: 1.1 };
@@ -41,8 +41,13 @@ test("growing and saturated is a candidate; shrinking or slack is not", () => {
   expect(tierOf(m({ loadFactor: 0.85, growthVs2019: -0.2, growth12m: -0.05 }), dist)).toBe("no_need");
   expect(tierOf(m({ loadFactor: 0.7, growthVs2019: 0.1 }), dist)).toBe("no_need");
 });
-test("gate saturation alone is a saturation sign", () => {
-  expect(tierOf(m({ loadFactor: 0.7, growth12m: 0.02, gates: 20 }), dist)).toBe("candidate");
+test("at a hub with a gate count, gate use decides saturation instead of load factor", () => {
+  // 15M passengers: 60 gates board 250,000 each (above the peer median of 175,000), 150 gates board 100,000 each
+  expect(tierOf(m({ gates: 60, loadFactor: 0.7, growthVs2019: 0.1 }), dist)).toBe("candidate");
+  expect(tierOf(m({ gates: 150, loadFactor: 0.85, growthVs2019: 0.1 }), dist)).toBe("no_need");
+  // small airports, and hubs with no gate mapped, keep the load-factor rule
+  expect(tierOf(m({ hub: "small", gates: 150, loadFactor: 0.85, growthVs2019: 0.1 }), dist)).toBe("candidate");
+  expect(tierOf(m({ gates: null, loadFactor: 0.85, growthVs2019: 0.1 }), dist)).toBe("candidate");
 });
 test("score is monotonic in load factor and bounded", () => {
   expect(scoreAirport(m({ loadFactor: 0.88 }), dist).score).toBeGreaterThan(scoreAirport(m({ loadFactor: 0.8 }), dist).score);
@@ -53,10 +58,14 @@ test("score is monotonic in load factor and bounded", () => {
 test("a dominant carrier lowers the score", () => {
   expect(scoreAirport(m({ topCarrierShare: 0.85 }), dist).score).toBeLessThan(scoreAirport(m({ topCarrierShare: 0.3 }), dist).score);
 });
-test("missing gates is reported, not guessed", () => {
-  const r = scoreAirport(m({ gates: null }), dist);
-  expect(r.missing).toContain("paxPerGate");
-  expect(r.subScores.saturation).not.toBeNull();
+test("passengers turned away raise the score; a congested airfield lowers it", () => {
+  expect(scoreAirport(m({ unmetPassengers: 2.5e6 }), dist).score).toBeGreaterThan(scoreAirport(m({ unmetPassengers: 50_000 }), dist).score);
+  expect(scoreAirport(m(HIGH), dist).score).toBeLessThan(scoreAirport(m(LOW), dist).score);
+});
+test("a missing delay measure is reported, not guessed", () => {
+  const r = scoreAirport(m({ taxiOutMin: null }), dist);
+  expect(r.missing).toEqual(["taxiOutMin"]);
+  expect(r.subScores.risk).not.toBeNull();
 });
 test("unmet demand is a range, ignores cargo, and rises with load factor", () => {
   const route = (lf: number, pax = true) => ({ dest: "X", destCountry: "US", distanceMiles: 500, carrier: "AA", passengerService: pax, departures: 100, seats: 10_000, passengers: 10_000 * lf });

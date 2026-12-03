@@ -1,10 +1,10 @@
-// The agent's four tools. Each one fetches data and calls pure scoring code; the model never computes a number.
+// The agent's five data tools, plus ask_user. Each one fetches data and calls pure scoring code; the model never computes a number.
 import { z } from "zod";
 import { latestTraffic } from "../data/live";
 import { distributions, getAirport, getRoutes, listAirports, meta } from "../data/store";
 import { estimatePayback, HORIZON_YEARS, TYPICAL } from "../scoring/payback";
 import { breakdownRoutes, longHaulShare } from "../scoring/routes";
-import { congestionLevel, DEFAULT_WEIGHTS, indicatorPercentile, indicatorValue, landAlert, scoreAirport, THRESHOLDS, tierOf, unmetDemand } from "../scoring/score";
+import { congestionLevel, DEFAULT_WEIGHTS, indicatorPercentile, indicatorValue, landAlert, saturationSign, scoreAirport, THRESHOLDS, tierOf, unmetDemand } from "../scoring/score";
 import type { AirportMetrics, Tier, ToolResult } from "../scoring/types";
 
 const SOURCES = {
@@ -12,16 +12,41 @@ const SOURCES = {
   routes: "BTS T-100 Segment, all carriers (transtats.bts.gov)",
   delays: "BTS Airline On-Time Performance, reporting carriers (transtats.bts.gov)",
   facilities: "BTS NTAD Aviation Facilities (state, acreage)",
-  manual: "Hand-entered gates and regulatory constraints, each with its own source link",
+  manual: "Hand-entered regulatory constraints, each with its own source link",
+  gates: "Gate counts: OpenStreetMap, queried through the QLever SPARQL API (© OpenStreetMap contributors, ODbL)",
 };
 
 const code = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3}$/, "Use the 3-letter airport code, e.g. SFO");
 const hub = z.enum(["large", "medium", "small", "nonhub"]);
 
-function resolve(codes: string[]): AirportMetrics[] {
+function known(codes: string[]): AirportMetrics[] {
   const unknown = codes.filter((c) => !getAirport(c));
   if (unknown.length) throw new Error(`Unknown or out-of-scope airport code(s): ${unknown.join(", ")}. Scope is US commercial airports with at least 10,000 annual enplanements; use list_airports to find codes.`);
   return codes.map((c) => getAirport(c)!);
+}
+
+/**
+ * The airports with their latest 12 months of traffic from the live BTS API, where it answers in full.
+ * Every tool that reports or judges traffic goes through here, so the figures of one answer normally share one source (a slow API call falls back to the preloaded file).
+ */
+async function resolve(codes: string[]) {
+  const airports = known(codes);
+  const live = await Promise.all(airports.map((a) => latestTraffic(a.code)));
+  const origins = new Set<string>();
+  let latestMonth = "";
+  const rows = airports.map((a, k) => {
+    const months = live[k].value;
+    if (!months || months.length !== 12) { origins.add("snapshot"); return a; }
+    const sum = (f: "total_departures" | "total_passengers" | "total_seats") => months.reduce((s, r) => s + (+r[f] || 0), 0);
+    origins.add(live[k].origin);
+    if (months[0].reporting_month > latestMonth) latestMonth = months[0].reporting_month;
+    return { ...a, passengers12m: sum("total_passengers"), departures12m: sum("total_departures"), loadFactor: sum("total_passengers") / sum("total_seats") };
+  });
+  return {
+    airports: rows,
+    sourceNote: `Traffic source for this answer: ${[...origins].join(" and ")} (live = BTS API just now, cache = BTS API within the last hour, snapshot = preloaded file). Growth and unmet demand come from the preloaded files.`,
+    trafficAsOf: latestMonth ? `through ${latestMonth.slice(0, 7)}` : meta.traffic_window,
+  };
 }
 
 const TIER_LABEL: Record<Tier, string> = {
@@ -35,12 +60,18 @@ function tierReason(a: AirportMetrics, tier: Tier): string {
   const full = `${Math.round(a.loadFactor * 100)}%`;
   const since2019 = a.growthVs2019 === null ? "no 2019 baseline" : `${a.growthVs2019 >= 0 ? "+" : ""}${Math.round(a.growthVs2019 * 100)}% since 2019`;
   const note = (...types: string[]) => a.constraints.find((c) => types.includes(c.type))?.note ?? "";
+  // The same measure the tier rule used: gate use where gates are counted, how full the planes are elsewhere.
+  const perGate = indicatorValue(a, "paxPerGate");
+  const byGates = saturationSign(a, distributions).basis === "gates" && perGate !== null;
+  const gateUse = byGates ? `each of its ${a.gates} gates boards about ${Math.round(perGate / 1000)},000 passengers a year` : "";
   switch (tier) {
     case "blocked": return `${note("passenger_cap")} A new terminal cannot add passengers.`;
     case "airfield_or_slots": return `${note("slots", "runway")} More flights are not possible: growth would come from larger aircraft and commercial revenue.`;
-    case "candidate": return `Traffic is growing (${since2019}), planes are ${full} full, and no legal, slot or runway limit is recorded.`;
+    case "candidate": return byGates
+      ? `Traffic is growing (${since2019}), ${gateUse}, above the median ${a.hub} hub, and no legal, slot or runway limit is recorded.`
+      : `Traffic is growing (${since2019}), planes are ${full} full, and no legal, slot or runway limit is recorded.`;
     case "no_need": return (a.growth12m ?? 0) > 0 || (a.growthVs2019 ?? 0) > 0
-      ? `No sign of saturation: planes are ${full} full, under the ${THRESHOLDS.loadFactor * 100}% mark.`
+      ? byGates ? `No sign of saturation: ${gateUse}, below the median ${a.hub} hub.` : `No sign of saturation: planes are ${full} full, under the ${THRESHOLDS.loadFactor * 100}% mark.`
       : `Traffic is not growing (${since2019}).`;
   }
 }
@@ -73,46 +104,35 @@ const listAirportsTool = {
 
 const metricsTool = {
   name: "get_airport_metrics",
-  description: "Raw indicators for one to ten airports, side by side: traffic, growth, load factor, the three delay measures with their percentile among airports of the same size, a congestion level, gates, land area and legal or physical constraints. Use it for any comparison or to explain why an airport is constrained. Gate counts exist only for a hand-entered subset of airports.",
+  description: "Raw indicators for one to ten airports, side by side: traffic, growth, load factor, the three delay measures with their percentile among airports of the same size, a congestion level, gate count and passengers boarded per gate, land area and legal or physical constraints. Use it for any comparison or to explain why an airport is constrained.",
   schema: z.object({ codes: z.array(code).min(1).max(10) }),
   async run(i: { codes: string[] }): Promise<ToolResult> {
-    const airports = resolve(i.codes);
-    const live = await Promise.all(airports.map((a) => latestTraffic(a.code)));
-    const origins = new Set<string>();
-    let latestMonth = "";
-    const data = airports.map((a, k) => {
-      const rows = live[k].value;
-      let m = a;
-      if (rows && rows.length === 12) {
-        const sum = (f: "total_departures" | "total_passengers" | "total_seats") => rows.reduce((s, r) => s + (+r[f] || 0), 0);
-        m = { ...a, passengers12m: sum("total_passengers"), departures12m: sum("total_departures"), loadFactor: sum("total_passengers") / sum("total_seats") };
-        origins.add(live[k].origin);
-        if (rows[0].reporting_month > latestMonth) latestMonth = rows[0].reporting_month;
-      } else origins.add("snapshot");
-      const pct = (ind: "taxiOutMin" | "depDelayedShare" | "nasDelayMinPerFlight" | "loadFactor" | "paxPerAcre") => {
+    const { airports, sourceNote, trafficAsOf } = await resolve(i.codes);
+    const data = airports.map((m) => {
+      const pct = (ind: "taxiOutMin" | "depDelayedShare" | "nasDelayMinPerFlight" | "loadFactor" | "paxPerAcre" | "paxPerGate") => {
         const p = indicatorPercentile(m, ind, distributions);
         return p === null ? null : Math.round(p);
       };
       return {
         ...m,
         congestion: congestionLevel(m, distributions),
-        percentiles: { taxiOutMin: pct("taxiOutMin"), depDelayedShare: pct("depDelayedShare"), nasDelayMinPerFlight: pct("nasDelayMinPerFlight"), loadFactor: pct("loadFactor"), paxPerAcre: pct("paxPerAcre") },
-        enplanementsPerGate: indicatorValue(m, "paxPerGate"), departuresPerGateDay: indicatorValue(m, "depPerGateDay"),
-        passengersPerAcre: indicatorValue(m, "paxPerAcre"), landAlert: landAlert(m, distributions),
+        percentiles: { taxiOutMin: pct("taxiOutMin"), depDelayedShare: pct("depDelayedShare"), nasDelayMinPerFlight: pct("nasDelayMinPerFlight"), loadFactor: pct("loadFactor"), paxPerAcre: pct("paxPerAcre"), paxPerGate: pct("paxPerGate") },
+        passengersPerAcre: indicatorValue(m, "paxPerAcre"), landAlert: landAlert(m, distributions), passengersPerGate: indicatorValue(m, "paxPerGate"),
       };
     });
     return {
       kind: "metrics", data,
       assumptions: [
-        `Traffic source for this answer: ${[...origins].join(" and ")} (live = BTS API just now, cache = BTS API within the last hour, snapshot = preloaded file).`,
+        sourceNote,
+        "Passengers are departing passengers (enplanements), not total passengers.",
         "Percentiles compare each airport with all US airports of the same hub size, not with the other airports in this answer.",
         `Congestion is "high" when at least two of the three delay measures are in the top quarter of the peer group, "moderate" for one. This rule is a convention, not a published standard.`,
         "Delays cover domestic flights of US reporting carriers only; international and cargo flights are not in the on-time data.",
-        "Gates are hand-entered for a few airports; where missing, terminal saturation is not measurable.",
+        "Gates are those mapped in OpenStreetMap inside the airport boundary. On a sample of 16 airports the count was within 10% of the published figure for 13; it can include remote stands or miss recent ones.",
         "Land area is the whole airport property, runways included, so passengers per acre is a coarse signal. Its percentile is measured against the large and medium hubs, whatever the airport's own size.",
       ],
-      data_as_of: `traffic ${latestMonth ? "through " + latestMonth.slice(0, 7) : meta.traffic_window}; delays ${meta.delays_window}`,
-      sources: [SOURCES.traffic, SOURCES.delays, SOURCES.facilities, SOURCES.manual],
+      data_as_of: `traffic ${trafficAsOf}; delays ${meta.delays_window}`,
+      sources: [SOURCES.traffic, SOURCES.delays, SOURCES.facilities, SOURCES.gates, SOURCES.manual],
     };
   },
 };
@@ -126,7 +146,7 @@ const routesTool = {
     top: z.number().int().min(1).max(50).optional().describe("Rows to return, default 15"),
   }),
   async run(i: { code: string; group_by: "distance_band" | "destination" | "carrier"; include_cargo: boolean; top?: number }): Promise<ToolResult> {
-    const [a] = resolve([i.code]);
+    const [a] = known([i.code]); // routes come from the preloaded file only: no live traffic to mix in
     const rows = getRoutes(a.code);
     const groups = breakdownRoutes(rows, i.group_by, i.include_cargo);
     const intl = (cargo: boolean) => {
@@ -160,33 +180,37 @@ const weights = z.object({ demand: z.number().min(0).max(10), saturation: z.numb
 
 const scoreTool = {
   name: "score_airports",
-  description: "Apply the deterministic investment screen to up to 25 airports: a tier (candidate, constrained by airfield or slots, no clear need, blocked by a legal passenger cap), a 0-100 score, the score under two alternative weightings, an order-of-magnitude range of unmet demand (in passengers a year and as equivalent flights a year and a day), and a land-pressure alert. An airport's tier and score do not depend on which other airports are in the list. Use it for any ranking or 'is X a good candidate' question.",
+  description: "Apply the deterministic investment screen to up to 25 airports (traffic read live from the BTS API): a tier (candidate, constrained by airfield or slots, no clear need, blocked by a legal passenger cap), a 0-100 score, the score under two alternative weightings, an order-of-magnitude range of unmet demand (in passengers a year and as equivalent flights a year and a day), and a land-pressure alert. An airport's tier and score do not depend on which other airports are in the list. Use it for any ranking or 'is X a good candidate' question.",
   schema: z.object({ codes: z.array(code).min(1).max(25), weights: weights.optional().describe("Relative weights of demand, saturation and low carrier-concentration risk. Default: equal.") }),
   async run(i: { codes: string[]; weights?: z.infer<typeof weights> }): Promise<ToolResult> {
     const w = i.weights ?? DEFAULT_WEIGHTS;
-    const rows = resolve([...new Set(i.codes)]).map((a) => {
+    const { airports, sourceNote, trafficAsOf } = await resolve([...new Set(i.codes)]);
+    const rows = airports.map((a) => {
       const s = scoreAirport(a, distributions, w), tier = tierOf(a, distributions);
       return {
         code: a.code, name: a.name, state: a.state, hub: a.hub, tier, tierLabel: TIER_LABEL[tier], reason: tierReason(a, tier),
         score: s.score, altScores: { demandHeavy: s.altScores[0], saturationHeavy: s.altScores[1] }, subScores: s.subScores, missing: s.missing,
         congestion: congestionLevel(a, distributions), landAlert: landAlert(a, distributions),
-        unmetDemand: unmetDemand(getRoutes(a.code)), constraints: a.constraints, gates: a.gates,
-        passengers12m: a.passengers12m, growthVs2019: a.growthVs2019, loadFactor: a.loadFactor,
+        unmetDemand: unmetDemand(getRoutes(a.code)), constraints: a.constraints,
+        passengers12m: a.passengers12m, growthVs2019: a.growthVs2019, loadFactor: a.loadFactor, gates: a.gates, passengersPerGate: indicatorValue(a, "paxPerGate"),
       };
     }).sort((x, y) => TIER_ORDER.indexOf(x.tier) - TIER_ORDER.indexOf(y.tier) || y.score - x.score);
     return {
       kind: "ranking", data: { weights: w, rows },
       assumptions: [
         "Tiers come first and are not averaged away: a legal passenger cap makes an airport 'blocked' whatever its score.",
-        `Saturation sign: load factor of at least ${THRESHOLDS.loadFactor * 100}%, or more than ${THRESHOLDS.enplanementsPerGate.toLocaleString("en-US")} enplanements per gate a year, or more than ${THRESHOLDS.departuresPerGateDay} departures per gate a day. These thresholds are conventions (the gate figures come from a planning-guide example), not published standards.`,
-        "Score: weighted mean of demand, saturation and low carrier-concentration risk; each indicator is a percentile among all US airports of the same hub size. Gate indicators are scored against the benchmark instead, because gates are known for few airports.",
+        "Legal, slot and runway limits are entered by hand for a few airports, each with its source. An airport with none recorded may still have one.",
+        sourceNote,
+        `Saturation sign for large and medium hubs: passengers boarded per gate at or above the median of hubs of the same size (gate counts from OpenStreetMap). For smaller airports, where too few gates are mapped, and for a hub with no count: load factor of at least ${THRESHOLDS.loadFactor * 100}%. Both thresholds are conventions of this tool, not published standards.`,
+        "Score: weighted mean of demand (traffic, growth since 2019), saturation (load factor, passengers turned away) and low risk (no dominant carrier, uncongested airfield). Each indicator is a percentile among US airports of the same hub size, except traffic and passengers turned away, ranked nationwide so that a large upside counts for more.",
+        "Airfield delays (taxi-out, air-traffic delay) lower the score: they mean runways or airspace bind before the terminal does.",
         "Indicators listed under 'missing' were left out of the score, not guessed.",
         `Unmet demand is an order of magnitude from route load factors (spill model, demand variability ${THRESHOLDS.spillK[0]} to ${THRESHOLDS.spillK[1]}) on monthly averages; revenue uses about $${THRESHOLDS.revenuePerPassengerUsd[0]}-${THRESHOLDS.revenuePerPassengerUsd[1]} per passenger of volume-driven airport revenue.`,
         "Unmet flights are the same estimate converted at each route's average passengers per flight. They are an equivalent, not a forecast: airlines can also meet the demand with larger aircraft, and at slot- or runway-limited airports those flights cannot be added at all.",
         "Not modelled: construction cost, airline lease terms, fares, catchment demographics. This is a screen, not a valuation.",
       ],
-      data_as_of: `traffic and routes ${meta.traffic_window}; delays ${meta.delays_window}`,
-      sources: [SOURCES.traffic, SOURCES.routes, SOURCES.delays, SOURCES.facilities, SOURCES.manual],
+      data_as_of: `traffic ${trafficAsOf}; routes ${meta.routes_window}; delays ${meta.delays_window}`,
+      sources: [SOURCES.traffic, SOURCES.routes, SOURCES.delays, SOURCES.facilities, SOURCES.gates, SOURCES.manual],
     };
   },
 };
@@ -209,10 +233,9 @@ const paybackTool = {
     annual_growth_pct: z.number().min(0).max(15).optional().describe("Assumed yearly growth of passenger demand, in percent. Leave out unless the user gives one."),
   }),
   async run(i: { code: string; gates_added?: number; cost_per_gate_usd_millions?: number; revenue_per_passenger_usd?: number; annual_growth_pct?: number }): Promise<ToolResult> {
-    const [a] = resolve([i.code]);
+    const { airports: [a], sourceNote, trafficAsOf } = await resolve([i.code]);
     const tier = tierOf(a, distributions);
     const unmet = unmetDemand(getRoutes(a.code));
-    const ownPerGate = indicatorValue(a, "paxPerGate");
     const inputs = {
       gatesAdded: i.gates_added ?? TYPICAL.gatesAdded,
       costPerGateUsd: i.cost_per_gate_usd_millions !== undefined ? i.cost_per_gate_usd_millions * 1e6 : TYPICAL.costPerGateUsd,
@@ -223,29 +246,32 @@ const paybackTool = {
       ...(i.gates_added === undefined ? ["gatesAdded"] : []), ...(i.cost_per_gate_usd_millions === undefined ? ["costPerGateUsd"] : []),
       ...(i.revenue_per_passenger_usd === undefined ? ["revenuePerPassengerUsd"] : []), ...(i.annual_growth_pct === undefined ? ["annualGrowthPct"] : []),
     ];
-    const capacityPerGate = Math.round(ownPerGate ?? THRESHOLDS.enplanementsPerGate);
+    // A new gate is assumed to board what this airport's gates board today, and at least the planning-guide figure.
+    const perGate = indicatorValue(a, "paxPerGate");
+    const capacityPerGate = Math.max(THRESHOLDS.enplanementsPerGate, Math.round(perGate ?? 0));
     const result = estimatePayback({ tier, enplanementsNow: a.passengers12m, unmetNow: [unmet.passengers[0], unmet.passengers[1]], capacityPerGate, ...inputs });
     return {
       kind: "payback",
       data: {
         code: a.code, name: a.name, tier, reason: tierReason(a, tier), caveat: TIER_CAVEAT[tier],
-        inputs, assumed, capacityPerGate, capacityBasis: ownPerGate ? "airport" : "benchmark", horizonYears: HORIZON_YEARS,
+        inputs, assumed, capacityPerGate, gates: a.gates, horizonYears: HORIZON_YEARS,
         enplanementsNow: a.passengers12m, unmetNow: unmet.passengers, ...result,
       },
       assumptions: [
+        sourceNote,
         "Simple payback: the first year in which the cumulative revenue from passengers gained covers the build cost. Operating costs, financing, the construction period and ramp-up are left out, so a real payback comes later.",
         "Passengers gained in a year are those turned away today plus the growth in demand since, up to what the new gates can board. This assumes the existing terminal is full, so that all growth needs the new gates.",
-        ownPerGate
-          ? `A new gate is assumed to board as many passengers as an existing one at this airport: about ${capacityPerGate.toLocaleString("en-US")} a year.`
-          : `No gate count is on file for this airport, so a new gate is assumed to board ${capacityPerGate.toLocaleString("en-US")} passengers a year (a planning-guide example, low for large hubs).`,
+        capacityPerGate > THRESHOLDS.enplanementsPerGate
+          ? `A new gate is assumed to board ${capacityPerGate.toLocaleString("en-US")} passengers a year: what each of this airport's ${a.gates} gates boards today (gate count from OpenStreetMap).`
+          : `A new gate is assumed to board ${capacityPerGate.toLocaleString("en-US")} passengers a year, a planning-guide figure used when the airport's own gates board fewer or are not counted.`,
         assumed.length
           ? `Typical values were used for: ${assumed.join(", ")}. They are indicative, not quotes: cost per gate from public project announcements (about $20M to $130M), about $20 of volume-driven airport revenue per passenger, growth from FAA forecasts for large hubs.`
           : "Every input was given by the user; no typical value was used.",
         TIER_CAVEAT[tier],
         `The range comes from the low and high estimates of passengers turned away today. "Not within ${HORIZON_YEARS} years" means the cost is not earned back inside a typical concession term.`,
       ],
-      data_as_of: `traffic and routes ${meta.traffic_window}`,
-      sources: [SOURCES.traffic, SOURCES.routes, SOURCES.manual, "Typical values: public project announcements, FAA airport financial reports, FAA Terminal Area Forecast"],
+      data_as_of: `traffic ${trafficAsOf}; routes ${meta.routes_window}`,
+      sources: [SOURCES.traffic, SOURCES.routes, SOURCES.gates, SOURCES.manual, "Typical values: public project announcements, FAA airport financial reports, FAA Terminal Area Forecast"],
     };
   },
 };

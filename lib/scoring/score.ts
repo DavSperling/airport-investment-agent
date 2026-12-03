@@ -1,5 +1,5 @@
 import { percentileRank, spillRate } from "./stats";
-import type { AirportMetrics, Distributions, Indicator, RouteRow, Tier, Weights } from "./types";
+import type { AirportMetrics, Distributions, HubSize, Indicator, RouteRow, Tier, Weights } from "./types";
 
 export type CongestionLevel = "low" | "moderate" | "high" | "unknown";
 
@@ -13,8 +13,8 @@ export const ALT_WEIGHTS: Weights[] = [
 export const THRESHOLDS = {
   topQuartile: 75,
   loadFactor: 0.8,
-  enplanementsPerGate: 100_000, // ACRP Report 25 worked example
-  departuresPerGateDay: 6.5, // ACRP Report 25 worked example
+  gateUse: 50, // passengers per gate at or above the median of same-size hubs counts as a full terminal
+  enplanementsPerGate: 100_000, // the least a new gate is assumed to board in a year, for the payback (ACRP Report 25 worked example)
   spillK: [0.2, 0.35] as const,
   revenuePerPassengerUsd: [19, 20] as const,
 };
@@ -22,24 +22,15 @@ export const THRESHOLDS = {
 /** Raw value of an indicator for one airport; null when an input is missing. */
 export function indicatorValue(m: AirportMetrics, i: Indicator): number | null {
   switch (i) {
-    case "paxPerGate": return m.gates ? m.passengers12m / m.gates : null; // passengers12m counts departing passengers, i.e. enplanements
-    case "depPerGateDay": return m.gates ? m.departures12m / m.gates / 365 : null;
     case "paxPerAcre": return m.acreage ? m.passengers12m / m.acreage : null;
-    default: return m[i];
+    case "paxPerGate": return m.gates ? m.passengers12m / m.gates : null;
+    default: return m[i] ?? null;
   }
 }
 
-// Gate counts are hand-entered for a few airports only, so there is no national peer group:
-// gate indicators are scored against the planning benchmark instead of a percentile.
-const BENCHMARK: Partial<Record<Indicator, number>> = {
-  paxPerGate: THRESHOLDS.enplanementsPerGate,
-  depPerGateDay: THRESHOLDS.departuresPerGateDay,
-};
-
-/** 0..100: percentile among all US airports of the same hub size, or share of the benchmark for gate indicators. Null when an input is missing. */
+/** 0..100: percentile among all US airports of the same hub size (nationwide for unmet passengers and land use). Null when an input is missing. */
 export function indicatorPercentile(m: AirportMetrics, i: Indicator, dist: Distributions): number | null {
-  const v = indicatorValue(m, i), pop = dist[m.hub]?.[i], bench = BENCHMARK[i];
-  if (v !== null && bench) return Math.min(100, (100 * v) / bench);
+  const v = indicatorValue(m, i), pop = dist[m.hub]?.[i];
   return v === null || !pop || pop.length === 0 ? null : percentileRank(v, pop);
 }
 
@@ -52,11 +43,14 @@ export function congestionLevel(m: AirportMetrics, dist: Distributions): Congest
   return n >= 2 ? "high" : n === 1 ? "moderate" : "low";
 }
 
-export function hasSaturationSign(m: AirportMetrics): boolean {
-  const perGate = indicatorValue(m, "paxPerGate"), turns = indicatorValue(m, "depPerGateDay");
-  return m.loadFactor >= THRESHOLDS.loadFactor
-    || (perGate !== null && perGate > THRESHOLDS.enplanementsPerGate)
-    || (turns !== null && turns > THRESHOLDS.departuresPerGateDay);
+// OpenStreetMap maps the gates of 65 of the 66 large and medium hubs. Below that size too many airports have none
+// mapped to rank them against each other, so they keep the load-factor rule.
+export const GATE_HUBS: HubSize[] = ["large", "medium"];
+
+/** Whether the terminal looks full, and on which measure: gate use where gates are counted, how full the planes are elsewhere. */
+export function saturationSign(m: AirportMetrics, dist: Distributions): { basis: "gates" | "load_factor"; met: boolean } {
+  const p = GATE_HUBS.includes(m.hub) ? indicatorPercentile(m, "paxPerGate", dist) : null;
+  return p !== null ? { basis: "gates", met: p >= THRESHOLDS.gateUse } : { basis: "load_factor", met: m.loadFactor >= THRESHOLDS.loadFactor };
 }
 
 export function tierOf(m: AirportMetrics, dist: Distributions): Tier {
@@ -65,13 +59,16 @@ export function tierOf(m: AirportMetrics, dist: Distributions): Tier {
   // A documented runway limit counts as binding as soon as delays stand out from peers on at least one measure.
   if (has("slots") || (has("runway") && ["moderate", "high"].includes(congestionLevel(m, dist)))) return "airfield_or_slots";
   const growing = (m.growth12m ?? 0) > 0 || (m.growthVs2019 ?? 0) > 0;
-  return growing && hasSaturationSign(m) ? "candidate" : "no_need";
+  return growing && saturationSign(m, dist).met ? "candidate" : "no_need";
 }
 
+// Saturation is passenger pressure (full planes, passengers turned away), which a terminal can relieve.
+// Airfield delays are a risk instead: they mean runways or airspace, not the terminal, bind first.
+// Late departures stay out of the score: most of their causes are the airlines' own.
 const GROUPS: Record<keyof Weights, Indicator[]> = {
-  demand: ["passengers12m", "growthVs2019", "loadFactor"],
-  saturation: ["paxPerGate", "depPerGateDay", "taxiOutMin", "depDelayedShare", "nasDelayMinPerFlight"],
-  risk: ["topCarrierShare"],
+  demand: ["passengers12m", "growthVs2019"],
+  saturation: ["loadFactor", "unmetPassengers"],
+  risk: ["topCarrierShare", "taxiOutMin", "nasDelayMinPerFlight"],
 };
 
 /** 0..100. Depends only on the airport and the national distributions, never on the list it is queried with. */
@@ -83,7 +80,7 @@ export function scoreAirport(m: AirportMetrics, dist: Distributions, weights: We
     for (const i of GROUPS[g]) {
       const p = indicatorPercentile(m, i, dist);
       if (p === null) missing.push(i);
-      else ps.push(g === "risk" ? 100 - p : p); // a dominant carrier is a risk: lower is better
+      else ps.push(g === "risk" ? 100 - p : p); // a dominant carrier or a congested airfield is a risk: lower is better
     }
     subScores[g] = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null;
   }

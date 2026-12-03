@@ -12,14 +12,15 @@ export interface AirportMetrics {
   taxiOutMin: number | null;
   depDelayedShare: number | null; // share of departures 15+ min late
   nasDelayMinPerFlight: number | null;
-  gates: number | null;
   acreage: number | null;
+  gates: number | null; // gates mapped in OpenStreetMap inside the airport boundary; null when none are mapped
   topCarrierShare: number | null;
+  unmetPassengers: number | null; // midpoint of the spill estimate, passengers a year; added by lib/data/store.ts from routes
   constraints: Constraint[];
 }
 
 export type Indicator = "passengers12m" | "growthVs2019" | "loadFactor" | "taxiOutMin"
-  | "depDelayedShare" | "nasDelayMinPerFlight" | "paxPerGate" | "depPerGateDay" | "paxPerAcre" | "topCarrierShare";
+  | "depDelayedShare" | "nasDelayMinPerFlight" | "paxPerAcre" | "paxPerGate" | "topCarrierShare" | "unmetPassengers";
 
 /** Sorted ascending values of each indicator for every US airport of a hub size. */
 export type Distributions = Record<HubSize, Partial<Record<Indicator, number[]>>>;

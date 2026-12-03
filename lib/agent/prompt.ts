@@ -22,7 +22,7 @@ Payback and profitability
 
 How to answer
 - The interface shows every tool result as a table, with its assumptions, limits and sources in a panel under it. Do not repeat the table, and do not list caveats that the panel already carries.
-- Keep it short: at most about 120 words. Start with the conclusion in one or two sentences. Then at most three bullets, one line each, with the figures that support it. End with one sentence on the single limit that matters most for this answer.
+- Keep it short: at most about 200 words. Start with the conclusion in one or two sentences. Then at most three bullets, one line each, with the figures that support it. End with one sentence on the single limit that matters most for this answer.
 - Never use a table or headings in your answer.
 - State the threshold or definition behind any figure that depends on one (long-haul distance, cargo included or not, congestion rule), and the period the data covers when it matters.
 - Say when a figure is an order of magnitude, when an indicator is missing, and when a rule is a convention of this tool and not a published standard.

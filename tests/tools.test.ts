@@ -38,6 +38,19 @@ test("an airport's score is the same alone or in a list", async () => {
   const listed = ((await runTool("score_airports", { codes: ["LAX", "SFO", "BOS"] })).data as Rank).rows.find((r) => r.code === "SFO")!.score;
   expect(alone).toBe(listed);
 });
+test("every traffic tool reads the same source, so figures agree within one answer", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(Array.from({ length: 12 }, (_, k) => ({
+    reporting_month: `2026-${String(12 - k).padStart(2, "0")}-01T00:00:00.000`, total_departures: "1000", total_passengers: "90000", total_seats: "100000",
+  }))))));
+  try {
+    const metrics = ((await runTool("get_airport_metrics", { codes: ["BUR"] })).data as { loadFactor: number }[])[0];
+    const ranked = ((await runTool("score_airports", { codes: ["BUR"] })).data as { rows: { loadFactor: number }[] }).rows[0];
+    expect(metrics.loadFactor).toBeCloseTo(0.9);
+    expect(ranked.loadFactor).toBeCloseTo(0.9);
+  } finally {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+  }
+});
 test("weights change the score", async () => {
   const a = ((await runTool("score_airports", { codes: ["PWM"], weights: { demand: 10, saturation: 0, risk: 0 } })).data as Rank).rows[0].score;
   const b = ((await runTool("score_airports", { codes: ["PWM"], weights: { demand: 0, saturation: 10, risk: 0 } })).data as Rank).rows[0].score;
@@ -59,16 +72,24 @@ test("each tier comes with a plain reason", async () => {
   expect(reason.MHT).toMatch(/not growing/);
   for (const r of rows) expect(r.reason.length).toBeGreaterThan(20);
 });
-type Payback = { tier: string; assumed: string[]; capexUsd: number; paybackYears: [number | null, number | null]; capacityBasis: string; series: unknown[] };
+type Payback = { tier: string; assumed: string[]; capexUsd: number; paybackYears: [number | null, number | null]; capacityPerGate: number; gates: number | null; enplanementsNow: number; series: unknown[] };
 test("payback uses the figures given and reports the ones it assumed", async () => {
   const r = await runTool("estimate_payback", { code: "PWM", gates_added: 4, cost_per_gate_usd_millions: 20 });
   const d = r.data as Payback;
   expect(r.kind).toBe("payback");
   expect(d.capexUsd).toBe(80e6);
   expect(d.assumed).toEqual(["revenuePerPassengerUsd", "annualGrowthPct"]);
-  expect(d.capacityBasis).toBe("airport"); // Portland has a gate count on file
+  expect(d.capacityPerGate).toBe(Math.round(d.enplanementsNow / d.gates!)); // what this airport's own gates board today
   expect(d.series).toHaveLength(41);
   expect(r.assumptions.join(" ")).toMatch(/Typical values were used for: revenuePerPassengerUsd, annualGrowthPct/);
+});
+test("a new gate boards at least the planning figure, and no gate count falls back to it", async () => {
+  const quiet = (await runTool("estimate_payback", { code: "MKE" })).data as Payback; // about 59,000 passengers a gate today
+  expect(quiet.gates).toBeGreaterThan(0);
+  expect(quiet.capacityPerGate).toBe(100_000);
+  const uncounted = (await runTool("estimate_payback", { code: "BDL" })).data as Payback; // no gate mapped inside its boundary
+  expect(uncounted.gates).toBeNull();
+  expect(uncounted.capacityPerGate).toBe(100_000);
 });
 test("payback at a capped airport never pays back, whatever the inputs", async () => {
   const d = (await runTool("estimate_payback", { code: "SNA", gates_added: 8, cost_per_gate_usd_millions: 1, revenue_per_passenger_usd: 200 })).data as Payback;

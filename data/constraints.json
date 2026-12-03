@@ -45,5 +45,19 @@
       "note": "City noise ordinance limits air-carrier flights to daily slots (41 permanent plus 17 supplemental in 2026).",
       "source": "https://longbeach.gov/globalassets/lgb/resources/noise-abatement/chapter-16-43-lgb-noise-compatibility-ordinance"
     }
+  ],
+  "EWR": [
+    {
+      "type": "slots",
+      "note": "FAA order limits scheduled operations to 36 arrivals and 36 departures an hour; in force through 30 October 2027.",
+      "source": "https://public-inspection.federalregister.gov/2026-12589.pdf"
+    }
+  ],
+  "ORD": [
+    {
+      "type": "slots",
+      "note": "FAA order of April 2026 limits scheduled operations during airfield construction; extended through 30 October 2027.",
+      "source": "https://public-inspection.federalregister.gov/2026-20784.pdf"
+    }
   ]
 }
