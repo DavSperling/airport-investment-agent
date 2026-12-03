@@ -154,7 +154,7 @@ const scoreTool = {
         code: a.code, name: a.name, state: a.state, hub: a.hub, tier, tierLabel: TIER_LABEL[tier],
         score: s.score, altScores: { demandHeavy: s.altScores[0], saturationHeavy: s.altScores[1] }, subScores: s.subScores, missing: s.missing,
         congestion: congestionLevel(a, distributions), landAlert: landAlert(a, distributions),
-        unmetDemand: unmetDemand(getRoutes(a.code)), constraints: a.constraints,
+        unmetDemand: unmetDemand(getRoutes(a.code)), constraints: a.constraints, gates: a.gates,
         passengers12m: a.passengers12m, growthVs2019: a.growthVs2019, loadFactor: a.loadFactor,
       };
     }).sort((x, y) => TIER_ORDER.indexOf(x.tier) - TIER_ORDER.indexOf(y.tier) || y.score - x.score);
