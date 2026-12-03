@@ -159,7 +159,7 @@ const weights = z.object({ demand: z.number().min(0).max(10), saturation: z.numb
 
 const scoreTool = {
   name: "score_airports",
-  description: "Apply the deterministic investment screen to up to 25 airports: a tier (candidate, constrained by airfield or slots, no clear need, blocked by a legal passenger cap), a 0-100 score, the score under two alternative weightings, an order-of-magnitude range of unmet passenger demand, and a land-pressure alert. An airport's tier and score do not depend on which other airports are in the list. Use it for any ranking or 'is X a good candidate' question.",
+  description: "Apply the deterministic investment screen to up to 25 airports: a tier (candidate, constrained by airfield or slots, no clear need, blocked by a legal passenger cap), a 0-100 score, the score under two alternative weightings, an order-of-magnitude range of unmet demand (in passengers a year and as equivalent flights a year and a day), and a land-pressure alert. An airport's tier and score do not depend on which other airports are in the list. Use it for any ranking or 'is X a good candidate' question.",
   schema: z.object({ codes: z.array(code).min(1).max(25), weights: weights.optional().describe("Relative weights of demand, saturation and low carrier-concentration risk. Default: equal.") }),
   async run(i: { codes: string[]; weights?: z.infer<typeof weights> }): Promise<ToolResult> {
     const w = i.weights ?? DEFAULT_WEIGHTS;
@@ -181,6 +181,7 @@ const scoreTool = {
         "Score: weighted mean of demand, saturation and low carrier-concentration risk; each indicator is a percentile among all US airports of the same hub size. Gate indicators are scored against the benchmark instead, because gates are known for few airports.",
         "Indicators listed under 'missing' were left out of the score, not guessed.",
         `Unmet demand is an order of magnitude from route load factors (spill model, demand variability ${THRESHOLDS.spillK[0]} to ${THRESHOLDS.spillK[1]}) on monthly averages; revenue uses about $${THRESHOLDS.revenuePerPassengerUsd[0]}-${THRESHOLDS.revenuePerPassengerUsd[1]} per passenger of volume-driven airport revenue.`,
+        "Unmet flights are the same estimate converted at each route's average passengers per flight. They are an equivalent, not a forecast: airlines can also meet the demand with larger aircraft, and at slot- or runway-limited airports those flights cannot be added at all.",
         "Not modelled: construction cost, airline lease terms, fares, catchment demographics. This is a screen, not a valuation.",
       ],
       data_as_of: `traffic and routes ${meta.traffic_window}; delays ${meta.delays_window}`,

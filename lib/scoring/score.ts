@@ -98,19 +98,34 @@ export function scoreAirport(m: AirportMetrics, dist: Distributions, weights: We
   return { score: combine(weights), subScores, altScores: ALT_WEIGHTS.map(combine), missing };
 }
 
-/** Order-of-magnitude range of passengers turned away, from route load factors. */
+/**
+ * Order-of-magnitude range of demand turned away, from route load factors: in passengers, and as the equivalent
+ * number of flights. A turned-away passenger is converted at the route's own average passengers per flight, so
+ * the equivalent flights of a route are simply departures x spill / (1 - spill).
+ */
 export function unmetDemand(routes: RouteRow[]) {
   const [kLow, kHigh] = THRESHOLDS.spillK;
-  let low = 0, high = 0;
+  let low = 0, high = 0, flightsLow = 0, flightsHigh = 0, departures = 0;
   for (const r of routes) {
-    if (!r.passengerService || r.seats <= 0 || r.passengers <= 0) continue;
+    if (!r.passengerService || r.seats <= 0 || r.passengers <= 0 || r.departures <= 0) continue;
     const lf = Math.min(r.passengers / r.seats, 0.99);
     const a = spillRate(lf, kLow), b = spillRate(lf, kHigh);
-    low += (r.passengers * a) / (1 - a);
-    high += (r.passengers * b) / (1 - b);
+    const paxLow = (r.passengers * a) / (1 - a), paxHigh = (r.passengers * b) / (1 - b);
+    const perFlight = r.passengers / r.departures;
+    low += paxLow; high += paxHigh;
+    flightsLow += paxLow / perFlight; flightsHigh += paxHigh / perFlight;
+    departures += r.departures;
   }
   const [rLow, rHigh] = THRESHOLDS.revenuePerPassengerUsd;
-  return { passengers: [Math.round(low), Math.round(high)], revenueUsd: [Math.round(low * rLow), Math.round(high * rHigh)] };
+  const day = (n: number) => Math.round((n / 365) * 10) / 10;
+  const share = (n: number) => (departures ? Math.round((n / departures) * 1000) / 1000 : 0);
+  return {
+    passengers: [Math.round(low), Math.round(high)],
+    revenueUsd: [Math.round(low * rLow), Math.round(high * rHigh)],
+    flightsPerYear: [Math.round(flightsLow), Math.round(flightsHigh)],
+    flightsPerDay: [day(flightsLow), day(flightsHigh)],
+    shareOfDepartures: [share(flightsLow), share(flightsHigh)], // against today's passenger departures
+  };
 }
 
 export function landAlert(m: AirportMetrics, dist: Distributions): boolean {

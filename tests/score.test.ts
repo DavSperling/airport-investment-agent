@@ -70,3 +70,18 @@ test("land alert for dense airports", () => {
   expect(landAlert(m({ acreage: 30_000 }), dist)).toBe(false);
   expect(landAlert(m({ acreage: null }), dist)).toBe(false);
 });
+test("unmet flights are the turned-away passengers divided by each route's passengers per flight", () => {
+  // 100 departures carrying 8,500 passengers: 85 passengers per flight
+  const r = { dest: "X", destCountry: "US", distanceMiles: 500, carrier: "AA", passengerService: true, departures: 100, seats: 10_000, passengers: 8_500 };
+  const u = unmetDemand([r]);
+  expect(Math.abs(u.flightsPerYear[0] - u.passengers[0] / 85)).toBeLessThanOrEqual(1);
+  expect(Math.abs(u.flightsPerYear[1] - u.passengers[1] / 85)).toBeLessThanOrEqual(1);
+  expect(u.flightsPerYear[0]).toBeLessThan(u.flightsPerYear[1]);
+  expect(u.shareOfDepartures[1]).toBeCloseTo(u.flightsPerYear[1] / 100, 2);
+  expect(u.flightsPerDay[1]).toBeCloseTo(u.flightsPerYear[1] / 365, 1);
+});
+test("no passenger routes means no unmet flights, not NaN", () => {
+  const u = unmetDemand([]);
+  expect(u.flightsPerYear).toEqual([0, 0]);
+  expect(u.shareOfDepartures).toEqual([0, 0]);
+});

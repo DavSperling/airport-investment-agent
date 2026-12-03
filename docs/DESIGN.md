@@ -65,7 +65,7 @@ Each indicator is a percentile among **all US airports of the same hub size**, s
 
 - Congestion: "high" when two of the three delay measures are in the top quarter of the peer group, "moderate" for one.
 - Long-haul share: departures beyond 4,000 km (Eurocontrol), also at 3,000 miles, with and without cargo. At Anchorage this moves the answer from 41% to 9.5%.
-- Unmet demand: passengers turned away, estimated per route from load factors with Belobaba's spill model, given as a range.
+- Unmet demand: passengers turned away, estimated per route from load factors with Belobaba's spill model, given as a range and as equivalent flights (each route converted at its own passengers per flight).
 - Land pressure: passengers per acre in the top quarter of large and medium hubs raises a "tight site" alert, shown but not scored.
 
 ## 5. Where and how AI is used
@@ -90,7 +90,7 @@ The four tools are shaped by capability, not by the four example questions, so t
 
 ## 7. Evaluation
 
-- `npm test`: 32 unit tests on scoring, tools, the data fallback and the access check.
+- `npm test`: 34 unit tests on scoring, tools, the data fallback and the access check.
 - `npm run eval`: the real agent on ten questions, half outside the brief. Code checks that the expected tools were called and that every figure in the answer traces to a tool result; a second model call grades faithfulness and stated uncertainty. Current result: 10 of 10 pass; the judge's criticisms are in `evals/REPORT.md`, unedited.
 
 ## 8. Assumptions and limits
@@ -98,10 +98,10 @@ The four tools are shaped by capability, not by the four example questions, so t
 - The tier rules, top-quarter cut-offs and 80% load factor are conventions of this tool, not published standards. The runway rule was loosened to "moderate" congestion after San Francisco came out in the top quarter on taxi-out only.
 - Gates are hand-entered for 8 airports (no public dataset has them); the gate benchmarks come from a planning-guide example and are low for large hubs.
 - Delay data covers domestic flights of US reporting carriers only; passenger figures are departing passengers.
-- Unmet demand is an order of magnitude, in passengers; the brief asks for flights.
+- Unmet demand is an order of magnitude. Its flight figure is an equivalent, not a forecast: airlines can also meet demand with larger aircraft.
 - Land area is the whole property, runways included.
 - This is a screen, not a valuation: no construction cost, lease terms or fares.
 
 ## 9. Next steps
 
-Gate counts for more airports; FAA traffic forecasts against capacity; unmet demand expressed in flights; a cost and payback model; a dedicated speech stack (for example Deepgram for recognition and ElevenLabs for synthesis) for a hands-free conversation.
+Gate counts for more airports; FAA traffic forecasts against capacity; a cost and payback model; a dedicated speech stack (for example Deepgram for recognition and ElevenLabs for synthesis) for a hands-free conversation.

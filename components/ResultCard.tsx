@@ -13,6 +13,7 @@ const int = (n: number | null | undefined) => (n == null ? "n/a" : Math.round(n)
 const pct = (n: number | null | undefined, digits = 1) => (n == null ? "n/a" : `${(n * 100).toFixed(digits)}%`);
 const signed = (n: number | null | undefined) => (n == null ? "n/a" : `${n >= 0 ? "+" : ""}${(n * 100).toFixed(0)}%`);
 const millions = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(Math.round(n)));
+const perDay = (n: number) => (n >= 10 ? String(Math.round(n)) : n.toFixed(1));
 const num = "text-right tabular-nums";
 /** FAA names are upper case ("PORTLAND INTL JETPORT"); show them in title case. */
 const Name = ({ children }: { children: string }) => <span className="capitalize text-muted-foreground">{children.toLowerCase()}</span>;
@@ -260,7 +261,7 @@ function RouteBreakdown({ result, open }: { result: ToolResult; open: boolean })
 // ---------- ranking ----------
 type RankRow = { code: string; name: string; state: string; hub: string; tier: Tier; reason: string; score: number;
   altScores: { demandHeavy: number; saturationHeavy: number }; missing: string[]; landAlert: boolean;
-  unmetDemand: { passengers: [number, number]; revenueUsd: [number, number] }; constraints: Constraint[] };
+  unmetDemand: { passengers: [number, number]; revenueUsd: [number, number]; flightsPerDay?: [number, number] }; constraints: Constraint[] };
 type Ranking = { weights: Weights; rows: RankRow[] };
 const TIER: Record<Tier, { label: string; variant: "default" | "secondary" | "outline" | "destructive" }> = {
   candidate: { label: "Worth a closer look", variant: "default" }, airfield_or_slots: { label: "Limited by runways or slots", variant: "secondary" },
@@ -313,7 +314,10 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
               <span className="w-14 text-right text-sm font-semibold tabular-nums">{r.score.toFixed(0)}<span className="font-normal text-muted-foreground">/100</span></span>
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <span>Passengers turned away today: about {millions(r.unmetDemand.passengers[0])} to {millions(r.unmetDemand.passengers[1])} a year (rough estimate)</span>
+              <span>
+                Demand turned away today: about {r.unmetDemand.flightsPerDay ? `${perDay(r.unmetDemand.flightsPerDay[0])} to ${perDay(r.unmetDemand.flightsPerDay[1])} flights a day, or ` : ""}
+                {millions(r.unmetDemand.passengers[0])} to {millions(r.unmetDemand.passengers[1])} passengers a year (rough estimate)
+              </span>
               {r.landAlert && <span className="flex items-center gap-1 text-amber-700"><TriangleAlert className="size-3" aria-hidden />Tight site: costlier to extend</span>}
               {r.missing.includes("paxPerGate") && <span>Gate count not on file</span>}
             </div>
