@@ -21,7 +21,10 @@ const TOOL_LABEL: Record<string, string> = {
 };
 
 // Browser speech APIs: Chrome, Edge and Safari have recognition; all current browsers have synthesis.
-type Recognition = { lang: string; onresult: (e: { results: { 0: { transcript: string } }[] }) => void; onend: () => void; start: () => void; stop: () => void };
+type Recognition = {
+  lang: string; continuous: boolean; interimResults: boolean;
+  onresult: (e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void; onend: () => void; start: () => void; stop: () => void;
+};
 const getRecognition = (): (new () => Recognition) | undefined => {
   const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition;
@@ -112,7 +115,12 @@ export function Chat() {
     if (!R) return;
     const r = new R();
     r.lang = navigator.language || "en-US";
-    r.onresult = (e) => setDraft((d) => (d ? d + " " : "") + e.results[0][0].transcript);
+    r.continuous = false;
+    r.interimResults = true;
+    // The browser fires this event several times for one sentence, each time with the phrase so far ("Can", "Can I", ...).
+    // So the latest result replaces what was dictated, instead of being appended to it.
+    const before = draft.trim();
+    r.onresult = (e) => setDraft((before ? before + " " : "") + e.results[e.results.length - 1][0].transcript.trim());
     r.onend = () => setListening(false);
     recognition.current = r; setListening(true); r.start();
   };
@@ -145,7 +153,7 @@ export function Chat() {
           <textarea id="question" rows={1} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={4000}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }}
             placeholder="Ask about US airports"
-            className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground" />
+            className="max-h-40 min-h-10 flex-1 resize-none [field-sizing:content] bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground" />
           {canListen && (
             <Button type="button" size="icon" variant={listening ? "default" : "ghost"} onClick={toggleMic} aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate your question"}>
               <Mic aria-hidden />
