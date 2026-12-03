@@ -50,8 +50,18 @@ function Trace({ message }: { message: ChatMessage }) {
   );
 }
 
-function Assistant({ message, streaming }: { message: ChatMessage; streaming: boolean }) {
+function Assistant({ message, streaming, last }: { message: ChatMessage; streaming: boolean; last: boolean }) {
   const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => () => { if (typeof window !== "undefined") window.speechSynthesis?.cancel(); }, []);
+  const toggleSpeech = () => {
+    window.speechSynthesis.cancel(); // stops this answer, or any other one still being read
+    if (speaking) { setSpeaking(false); return; }
+    const u = new SpeechSynthesisUtterance(message.text.replace(/[*_#`|]/g, ""));
+    u.onend = u.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    window.speechSynthesis.speak(u);
+  };
   return (
     <div className="space-y-4">
       {streaming && !message.text && (
@@ -59,20 +69,20 @@ function Assistant({ message, streaming }: { message: ChatMessage; streaming: bo
           {message.trace.length ? `${TOOL_LABEL[message.trace[message.trace.length - 1].name] ?? "Working"}…` : "Thinking…"}
         </p>
       )}
-      {message.results.map((r, i) => <ResultCard key={i} result={r} />)}
       {message.text && (
         <div className="space-y-3 text-[15px] leading-relaxed [&_a]:underline [&_code]:font-mono [&_code]:text-sm [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:pl-5">
           <ReactMarkdown>{message.text}</ReactMarkdown>
         </div>
       )}
       {message.error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{message.error}</p>}
+            {/* Tables appear once the answer is complete, so nothing moves under the reader while the text streams. */}
+      {!streaming && message.results.map((r, i) => <ResultCard key={i} result={r} defaultOpen={last && i === message.results.length - 1} />)}
       {!streaming && (
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <Trace message={message} />
           {canSpeak && message.text && (
-            <button type="button" className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => { window.speechSynthesis.cancel(); window.speechSynthesis.speak(new SpeechSynthesisUtterance(message.text.replace(/[*_#`]/g, ""))); }}>
-              <Volume2 className="size-3" aria-hidden /> Read aloud
+            <button type="button" aria-pressed={speaking} onClick={toggleSpeech} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+              {speaking ? <><Square className="size-3" aria-hidden /> Stop reading</> : <><Volume2 className="size-3" aria-hidden /> Read aloud</>}
             </button>
           )}
         </div>
@@ -89,12 +99,18 @@ export function Chat() {
   const [canListen, setCanListen] = useState(false);
   const recognition = useRef<Recognition | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const follow = useRef(true); // follow the stream only while the reader is at the bottom of the page
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- feature detection needs the browser
   useEffect(() => setCanListen(Boolean(getRecognition())), []);
-  useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [messages]);
+  useEffect(() => {
+    const onScroll = () => { follow.current = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 120; };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => { if (follow.current) bottom.current?.scrollIntoView({ block: "end" }); }, [messages]);
 
-  const submit = (text: string) => { if (text.trim() && !busy) { send(text); setDraft(""); } };
+  const submit = (text: string) => { if (text.trim() && !busy) { window.speechSynthesis?.cancel(); follow.current = true; send(text); setDraft(""); } };
   const toggleMic = () => {
     if (listening) { recognition.current?.stop(); return; }
     const R = getRecognition();
@@ -124,7 +140,7 @@ export function Chat() {
         )}
         {messages.map((m, i) => m.role === "user"
           ? <div key={i} className="flex justify-end"><p className="max-w-[85%] rounded-2xl bg-primary px-4 py-2.5 text-[15px] whitespace-pre-wrap text-primary-foreground">{m.text}</p></div>
-          : <Assistant key={i} message={m} streaming={busy && i === messages.length - 1} />)}
+          : <Assistant key={i} message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} />)}
         <div ref={bottom} />
       </div>
 
@@ -133,7 +149,7 @@ export function Chat() {
           <label htmlFor="question" className="sr-only">Your question</label>
           <textarea id="question" rows={1} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={4000}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }}
-            placeholder="Ask about airports, congestion, routes or expansion candidates"
+            placeholder="Ask about US airports"
             className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground" />
           {canListen && (
             <Button type="button" size="icon" variant={listening ? "default" : "ghost"} onClick={toggleMic} aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate your question"}>

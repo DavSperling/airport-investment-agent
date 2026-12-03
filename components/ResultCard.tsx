@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Slider } from "@/components/ui/slider";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -33,19 +33,37 @@ function Assumptions({ result }: { result: ToolResult }) {
   );
 }
 
-function Shell({ title, description, result, children }: { title: string; description?: string; result: ToolResult; children: React.ReactNode }) {
+function Shell({ title, description, result, open, children }: { title: string; description?: string; result: ToolResult; open: boolean; children: React.ReactNode }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="overflow-x-auto">{children}</div>
-        <Assumptions result={result} />
-      </CardContent>
-    </Card>
+    <Collapsible defaultOpen={open}>
+      <Card className="gap-0 py-0">
+        <CollapsibleTrigger className="group flex w-full items-center justify-between gap-4 rounded-xl px-5 py-3 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          <span>
+            <span className="block text-sm font-semibold">{title}</span>
+            {description && <span className="block text-xs text-muted-foreground">{description}</span>}
+          </span>
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180" aria-hidden />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <CardContent className="space-y-4 border-t px-5 py-4">
+            <div className="overflow-x-auto">{children}</div>
+            <Assumptions result={result} />
+          </CardContent>
+        </CollapsibleContent>
+      </Card>
+    </Collapsible>
   );
+}
+
+/** Shows the first rows of a long table, with a button for the rest. */
+function useCap<T>(rows: T[], limit = 6): [T[], React.ReactNode] {
+  const [all, setAll] = useState(false);
+  if (rows.length <= limit) return [rows, null];
+  return [all ? rows : rows.slice(0, limit), (
+    <button key="more" type="button" onClick={() => setAll((v) => !v)} className="mt-2 text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground">
+      {all ? "Show fewer" : `Show all ${rows.length}`}
+    </button>
+  )];
 }
 
 function ConstraintList({ items }: { items: Constraint[] }) {
@@ -64,17 +82,18 @@ function ConstraintList({ items }: { items: Constraint[] }) {
 
 // ---------- airport_list ----------
 type ListRow = { code: string; name: string; state: string; hub: string; passengers12m: number; growthVs2019: number | null; loadFactor: number };
-function AirportList({ result }: { result: ToolResult }) {
+function AirportList({ result, open }: { result: ToolResult; open: boolean }) {
   const rows = result.data as ListRow[];
+  const [shown, more] = useCap(rows);
   return (
-    <Shell title={`${rows.length} airport${rows.length === 1 ? "" : "s"}`} description="Departing passengers over the last 12 months" result={result}>
+    <Shell open={open} title={`${rows.length} airport${rows.length === 1 ? "" : "s"}`} description="Departing passengers over the last 12 months" result={result}>
       <Table>
         <TableHeader><TableRow>
           <TableHead>Airport</TableHead><TableHead>State</TableHead><TableHead>Hub size</TableHead>
           <TableHead className={num}>Passengers</TableHead><TableHead className={num}>Since 2019</TableHead><TableHead className={num}>Load factor</TableHead>
         </TableRow></TableHeader>
         <TableBody>
-          {rows.map((r) => (
+          {shown.map((r) => (
             <TableRow key={r.code}>
               <TableCell><span className="font-medium">{r.code}</span> <span className="text-muted-foreground">{r.name}</span></TableCell>
               <TableCell>{r.state}</TableCell><TableCell className="capitalize">{r.hub}</TableCell>
@@ -83,6 +102,7 @@ function AirportList({ result }: { result: ToolResult }) {
           ))}
         </TableBody>
       </Table>
+      {more}
     </Shell>
   );
 }
@@ -99,7 +119,7 @@ const CONGESTION: Record<MetricsRow["congestion"], { label: string; variant: "de
 };
 const withPct = (value: string, p: number | null) => (p == null ? value : <>{value} <span className="text-xs text-muted-foreground">(p{p})</span></>);
 
-function Metrics({ result }: { result: ToolResult }) {
+function Metrics({ result, open }: { result: ToolResult; open: boolean }) {
   const rows = result.data as MetricsRow[];
   const line = (label: string, cell: (r: MetricsRow) => React.ReactNode) => (
     <TableRow key={label}>
@@ -108,7 +128,7 @@ function Metrics({ result }: { result: ToolResult }) {
     </TableRow>
   );
   return (
-    <Shell title={rows.map((r) => r.code).join(" vs ")} description="p = percentile among US airports of the same hub size" result={result}>
+    <Shell open={open} title={rows.map((r) => r.code).join(" vs ")} description="p = percentile among US airports of the same hub size" result={result}>
       <Table>
         <TableHeader><TableRow>
           <TableHead />
@@ -144,14 +164,15 @@ type Shares = { all_flights: number | null; passenger_only: number | null };
 type Breakdown = { code: string; name: string; group_by: string; include_cargo: boolean; total_departures: number; groups: Group[]; groups_total: number;
   long_haul_share: { over_4000_km: Shares; over_3000_miles: Shares }; international_share: Shares };
 
-function RouteBreakdown({ result }: { result: ToolResult }) {
+function RouteBreakdown({ result, open }: { result: ToolResult; open: boolean }) {
   const d = result.data as Breakdown;
+  const [shown, more] = useCap(d.groups);
   const share = (label: string, s: Shares) => (
     <TableRow key={label}><TableHead scope="row" className="font-normal text-muted-foreground">{label}</TableHead>
       <TableCell className={num}>{pct(s.all_flights)}</TableCell><TableCell className={num}>{pct(s.passenger_only)}</TableCell></TableRow>
   );
   return (
-    <Shell title={`${d.code} departures by ${d.group_by.replace("_", " ")}`} description={`${int(d.total_departures)} departures over 12 months, ${d.include_cargo ? "cargo flights included" : "passenger services only"}`} result={result}>
+    <Shell open={open} title={`${d.code} departures by ${d.group_by.replace("_", " ")}`} description={`${int(d.total_departures)} departures over 12 months, ${d.include_cargo ? "cargo flights included" : "passenger services only"}`} result={result}>
       <Table>
         <TableHeader><TableRow><TableHead /><TableHead className={num}>All flights</TableHead><TableHead className={num}>Passenger only</TableHead></TableRow></TableHeader>
         <TableBody>
@@ -166,7 +187,7 @@ function RouteBreakdown({ result }: { result: ToolResult }) {
           <TableHead className="w-40">Share</TableHead><TableHead className={num}>Load factor</TableHead>
         </TableRow></TableHeader>
         <TableBody>
-          {d.groups.map((g) => (
+          {shown.map((g) => (
             <TableRow key={g.group}>
               <TableCell className="font-medium">{g.group}</TableCell><TableCell className={num}>{int(g.departures)}</TableCell>
               <TableCell>
@@ -180,7 +201,7 @@ function RouteBreakdown({ result }: { result: ToolResult }) {
           ))}
         </TableBody>
       </Table>
-      {d.groups_total > d.groups.length && <p className="mt-2 text-xs text-muted-foreground">Top {d.groups.length} of {d.groups_total}.</p>}
+      {more}
     </Shell>
   );
 }
@@ -195,7 +216,7 @@ const TIER: Record<Tier, { label: string; variant: "default" | "secondary" | "ou
   no_need: { label: "No clear need", variant: "outline" }, blocked: { label: "Blocked by passenger cap", variant: "destructive" },
 };
 
-function RankingCard({ result }: { result: ToolResult }) {
+function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
   const { code } = useAccess();
   const [data, setData] = useState(result.data as Ranking);
   const [weights, setWeights] = useState<Weights>(data.weights);
@@ -215,6 +236,7 @@ function RankingCard({ result }: { result: ToolResult }) {
     return () => clearTimeout(t);
   }, [weights, codes, code]);
 
+  const [shown, more] = useCap(data.rows);
   const slider = (key: keyof Weights, label: string) => (
     <div className="space-y-2">
       <div className="flex justify-between text-sm"><label id={`w-${key}`} className="font-medium">{label}</label><span className="tabular-nums text-muted-foreground">{weights[key]}</span></div>
@@ -223,7 +245,7 @@ function RankingCard({ result }: { result: ToolResult }) {
   );
 
   return (
-    <Shell title="Investment screen" description="Tier first, then a 0-100 score. The score of an airport does not depend on the others in the list." result={result}>
+    <Shell open={open} title="Investment screen" description="Tier first, then a 0-100 score. The score of an airport does not depend on the others in the list." result={result}>
       <div className="mb-4 rounded-lg border bg-muted/40 p-4">
         <div className="grid gap-4 sm:grid-cols-3">
           {slider("demand", "Demand")}{slider("saturation", "Saturation")}{slider("risk", "Low carrier risk")}
@@ -238,7 +260,7 @@ function RankingCard({ result }: { result: ToolResult }) {
           <TableHead className={num}>Demand-heavy</TableHead><TableHead className={num}>Saturation-heavy</TableHead><TableHead className={num}>Unmet demand / yr</TableHead>
         </TableRow></TableHeader>
         <TableBody>
-          {data.rows.map((r) => (
+          {shown.map((r) => (
             <TableRow key={r.code} className="align-top">
               <TableCell className="whitespace-normal">
                 <span className="font-medium">{r.code}</span> <span className="text-muted-foreground">{r.name}</span>
@@ -261,15 +283,16 @@ function RankingCard({ result }: { result: ToolResult }) {
           ))}
         </TableBody>
       </Table>
+      {more}
     </Shell>
   );
 }
 
-export function ResultCard({ result }: { result: ToolResult }) {
+export function ResultCard({ result, defaultOpen }: { result: ToolResult; defaultOpen: boolean }) {
   switch (result.kind) {
-    case "airport_list": return <AirportList result={result} />;
-    case "metrics": return <Metrics result={result} />;
-    case "route_breakdown": return <RouteBreakdown result={result} />;
-    case "ranking": return <RankingCard result={result} />;
+    case "airport_list": return <AirportList result={result} open={defaultOpen} />;
+    case "metrics": return <Metrics result={result} open={defaultOpen} />;
+    case "route_breakdown": return <RouteBreakdown result={result} open={defaultOpen} />;
+    case "ranking": return <RankingCard result={result} open={defaultOpen} />;
   }
 }
