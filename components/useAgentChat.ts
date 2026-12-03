@@ -2,19 +2,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ToolResult } from "@/lib/scoring/types";
 
-export interface TraceStep { name: string; input: unknown; error?: string }
-export interface ChatMessage { role: "user" | "assistant"; text: string; results: ToolResult[]; trace: TraceStep[]; error?: string; options?: string[] }
+export interface TraceStep { name: string; input: unknown; done?: boolean; error?: string }
+export interface Question { question: string; options: string[] }
+export interface ChatMessage { role: "user" | "assistant"; text: string; results: ToolResult[]; trace: TraceStep[]; error?: string; questions?: Question[] }
 
 type Event =
   | { type: "text"; delta: string }
   | { type: "tool_call"; name: string; input: unknown }
   | { type: "tool_result"; name: string; result: ToolResult }
   | { type: "tool_error"; name: string; message: string }
-  | { type: "question"; question: string; options: string[] }
+  | { type: "question"; questions: Question[] }
   | { type: "error"; message: string }
   | { type: "done" };
 
-const STORAGE_KEY = "airport-agent-chat-v1";
+const STORAGE_KEY = "airport-agent-chat-v2";
+
+/** Marks the oldest unfinished step of that tool as finished (tools of one round can finish in any order). */
+const finish = (trace: TraceStep[], name: string, error?: string): TraceStep[] => {
+  const at = trace.findIndex((t) => t.name === name && !t.done);
+  return trace.map((t, i) => (i === at ? { ...t, done: true, error } : t));
+};
 
 /** Chat state plus streaming from /api/chat (newline-delimited JSON events). */
 export function useAgentChat(accessCode: string, onUnauthorized: () => void) {
@@ -67,10 +74,11 @@ export function useAgentChat(accessCode: string, onUnauthorized: () => void) {
           if (e.type === "text") patch((m) => ({ ...m, text: m.text + e.delta }));
           // Text written before a tool call is the model thinking aloud ("Score the 25 largest."), not the answer: drop it.
           else if (e.type === "tool_call") patch((m) => ({ ...m, text: "", trace: [...m.trace, { name: e.name, input: e.input }] }));
-          else if (e.type === "tool_result") patch((m) => ({ ...m, results: [...m.results, e.result] }));
-          else if (e.type === "tool_error") patch((m) => ({ ...m, trace: m.trace.map((t, i) => (i === m.trace.length - 1 ? { ...t, error: e.message } : t)) }));
-          // The agent needs a figure from the user: its question becomes the message, with answers to click.
-          else if (e.type === "question") patch((m) => ({ ...m, text: e.question, options: e.options }));
+          else if (e.type === "tool_result") patch((m) => ({ ...m, results: [...m.results, e.result], trace: finish(m.trace, e.name) }));
+          else if (e.type === "tool_error") patch((m) => ({ ...m, trace: finish(m.trace, e.name, e.message) }));
+          // The agent needs figures from the user. The questions are kept on the message, and their text is what
+          // the model will read back next turn to know what it asked.
+          else if (e.type === "question") patch((m) => ({ ...m, questions: e.questions, trace: finish(m.trace, "ask_user"), text: e.questions.map((q, i) => `${i + 1}. ${q.question}`).join("\n") }));
           else if (e.type === "error") patch((m) => ({ ...m, error: e.message }));
         }
       }

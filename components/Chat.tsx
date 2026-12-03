@@ -1,14 +1,18 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Streamdown } from "streamdown";
-import { ArrowUp, ChevronDown, Mic, Plus, Square, Volume2 } from "lucide-react";
+import { Check, ChevronDown, CircleDashed, CornerDownLeft, Mic, Plus, Square, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TextShimmer } from "@/components/ui/text-shimmer";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 import { useAccess } from "./AccessGate";
+import { QuestionDock } from "./QuestionDock";
 import { ResultCard } from "./ResultCard";
 import { useAgentChat, type ChatMessage } from "./useAgentChat";
 
+// The four questions of the brief, offered as one-click starting points.
 const EXAMPLES = [
   "Which airports in New England are strong candidates for terminal expansion?",
   "Compare LA and Santa Ana airport congestion levels.",
@@ -16,10 +20,24 @@ const EXAMPLES = [
   "What is the unmet flight demand in SFO airport and why?",
 ];
 
-const TOOL_LABEL: Record<string, string> = {
-  list_airports: "Listed airports", get_airport_metrics: "Read airport indicators",
-  get_route_breakdown: "Broke down routes", score_airports: "Ran the investment screen",
-  estimate_payback: "Estimated the payback", ask_user: "Asked you for a figure",
+/** The mark: a runway seen from above, with its centre line. Drawn here, in the ink colour, not borrowed from an icon set. */
+function Mark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 24" className={className} aria-hidden>
+      <path d="M6.5 1.5h7l3 21h-13z" fill="currentColor" />
+      <path d="M10 4.5v3M10 10.5v3.5M10 17v3.5" stroke="var(--mark-ground, var(--background))" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// What each tool is doing while it runs, and what it did once finished.
+const TOOL: Record<string, { doing: string; done: string }> = {
+  list_airports: { doing: "Listing airports", done: "Listed airports" },
+  get_airport_metrics: { doing: "Reading airport indicators", done: "Read airport indicators" },
+  get_route_breakdown: { doing: "Breaking down routes", done: "Broke down routes" },
+  score_airports: { doing: "Running the investment screen", done: "Ran the investment screen" },
+  estimate_payback: { doing: "Estimating the payback", done: "Estimated the payback" },
+  ask_user: { doing: "Preparing questions for you", done: "Asked you for figures" },
 };
 
 // Browser speech APIs: Chrome, Edge and Safari have recognition; all current browsers have synthesis.
@@ -32,21 +50,43 @@ const getRecognition = (): (new () => Recognition) | undefined => {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition;
 };
 
+/** The agent's steps while it works: finished ones are ticked, the running one shimmers. */
+function Working({ message }: { message: ChatMessage }) {
+  return (
+    <ol className="space-y-2 text-sm" role="status" aria-label="The assistant is working">
+      {message.trace.map((t, i) => (
+        <li key={i} className="flex animate-rise-in items-center gap-2.5">
+          {t.done
+            ? <span className="grid size-5 place-items-center rounded-full bg-good-surface text-good"><Check className="size-3" strokeWidth={3} aria-hidden /></span>
+            : <CircleDashed className="size-5 animate-spin text-primary [animation-duration:2.4s] motion-reduce:animate-none" aria-hidden />}
+          {t.done ? <span className="text-muted-foreground">{TOOL[t.name]?.done ?? t.name}</span> : <TextShimmer duration={2}>{`${TOOL[t.name]?.doing ?? "Working"}…`}</TextShimmer>}
+        </li>
+      ))}
+      {message.trace.every((t) => t.done) && (
+        <li className="flex items-center gap-2.5">
+          <CircleDashed className="size-5 animate-spin text-primary [animation-duration:2.4s] motion-reduce:animate-none" aria-hidden />
+          <TextShimmer duration={2}>{message.trace.length ? "Writing the answer…" : "Thinking…"}</TextShimmer>
+        </li>
+      )}
+    </ol>
+  );
+}
+
 function Trace({ message }: { message: ChatMessage }) {
   if (!message.trace.length) return null;
   return (
-    <Collapsible>
-      <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+    <Collapsible className="w-full">
+      <CollapsibleTrigger className="group flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
         What the agent did ({message.trace.length} tool call{message.trace.length === 1 ? "" : "s"})
-        <ChevronDown className="size-3 transition-transform group-data-[panel-open]:rotate-180" aria-hidden />
+        <ChevronDown className="size-3 transition-transform duration-200 group-data-[panel-open]:rotate-180" aria-hidden />
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ol className="mt-2 space-y-1.5 border-l pl-3 text-xs text-muted-foreground">
           {message.trace.map((t, i) => (
             <li key={i}>
-              <span className="font-medium text-foreground">{TOOL_LABEL[t.name] ?? t.name}</span>{" "}
+              <span className="font-medium text-foreground">{TOOL[t.name]?.done ?? t.name}</span>{" "}
               <code className="break-all font-mono">{t.name}({JSON.stringify(t.input)})</code>
-              {t.error && <span className="block text-destructive">Returned an error to the model: {t.error}</span>}
+              {t.error && <span className="block text-critical">Returned an error to the model: {t.error}</span>}
             </li>
           ))}
         </ol>
@@ -74,28 +114,30 @@ function Assistant({ message, streaming, last, asking }: { message: ChatMessage;
   };
   return (
     <div className="space-y-4">
-      {streaming && !message.text && (
-        <p className="text-sm" role="status">
-          <TextShimmer duration={2}>{message.trace.length ? `${TOOL_LABEL[message.trace[message.trace.length - 1].name] ?? "Working"}…` : "Thinking…"}</TextShimmer>
-        </p>
+      {streaming && !message.text && <Working message={message} />}
+      {asking && <p className="text-[15px] text-muted-foreground">I need a few figures that only you know. The questions are just below, one at a time.</p>}
+      {message.questions && !asking && !streaming && (
+        <div className="text-sm text-muted-foreground">
+          <p className="font-medium text-foreground">I asked you for:</p>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-5">{message.questions.map((q) => <li key={q.question}>{q.question}</li>)}</ol>
+        </div>
       )}
-      {asking && <p className="text-sm text-muted-foreground">I need one figure from you to go on. The question is just below, above the message box.</p>}
-      {message.text && !asking && (
-        <div className="space-y-3 text-[15px] leading-relaxed [&_a]:underline [&_code]:font-mono [&_code]:text-sm [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:pl-5">
+      {message.text && !message.questions && (
+        <div className="space-y-3 text-base leading-7 [&_a]:font-medium [&_a]:text-primary [&_a]:underline [&_code]:font-mono [&_code]:text-sm [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:pl-5">
           <Streamdown animated isAnimating={streaming}>{message.text}</Streamdown>
         </div>
       )}
-      {message.error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{message.error}</p>}
-            {/* Tables appear once the answer is complete, so nothing moves under the reader while the text streams. */}
+      {message.error && <p role="alert" className="rounded-xl bg-critical-surface px-3.5 py-2.5 text-sm font-medium text-critical">{message.error}</p>}
+      {/* Tables appear once the answer is complete, so nothing moves under the reader while the text streams. */}
       {!streaming && visible.map((r, i) => <ResultCard key={i} result={r} defaultOpen={last && i === openIndex} />)}
       {!streaming && (
-        <div className="flex flex-wrap items-center gap-4">
-          <Trace message={message} />
-          {canSpeak && message.text && !asking && (
-            <button type="button" aria-pressed={speaking} onClick={toggleSpeech} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-              {speaking ? <><Square className="size-3" aria-hidden /> Stop reading</> : <><Volume2 className="size-3" aria-hidden /> Read aloud</>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {canSpeak && message.text && !message.questions && (
+            <button type="button" aria-pressed={speaking} onClick={toggleSpeech} className="flex items-center gap-1.5 rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
+              {speaking ? <><Square className="size-3" aria-hidden /> Stop reading</> : <><Volume2 className="size-3.5" aria-hidden /> Read aloud</>}
             </button>
           )}
+          <Trace message={message} />
         </div>
       )}
     </div>
@@ -108,15 +150,28 @@ export function Chat({ scope }: { scope: string }) {
   const [draft, setDraft] = useState("");
   const [listening, setListening] = useState(false);
   const [canListen, setCanListen] = useState(false);
+  // Messages sent in this visit animate in; a conversation restored from the browser appears at once.
+  const [liveFrom, setLiveFrom] = useState<number | null>(null);
   const recognition = useRef<Recognition | null>(null);
   const lastQuestion = useRef<HTMLDivElement>(null);
+
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- feature detection needs the browser
   useEffect(() => setCanListen(Boolean(getRecognition())), []);
   // A new question is pinned to the top of the screen; the answer then grows below it and the page never moves on its own.
   useEffect(() => { lastQuestion.current?.scrollIntoView({ block: "start", behavior: "smooth" }); }, [messages.length]);
 
-  const submit = (text: string) => { if (text.trim() && !busy) { window.speechSynthesis?.cancel(); send(text); setDraft(""); } };
+  // A question from the agent waits for an answer: its block takes the place of the message box.
+  const lastMessage = messages[messages.length - 1];
+  const pending = !busy && lastMessage?.role === "assistant" && lastMessage.questions?.length ? lastMessage : null;
+
+  const submit = (text: string) => {
+    if (!text.trim() || busy) return;
+    window.speechSynthesis?.cancel();
+    setLiveFrom((v) => v ?? messages.length);
+    send(text);
+    setDraft("");
+  };
   const toggleMic = () => {
     if (listening) { recognition.current?.stop(); return; }
     const R = getRecognition();
@@ -132,74 +187,104 @@ export function Chat({ scope }: { scope: string }) {
     r.onend = () => setListening(false);
     recognition.current = r; setListening(true); r.start();
   };
+  const newChat = () => { window.speechSynthesis?.cancel(); reset(); setDraft(""); setLiveFrom(0); window.scrollTo({ top: 0 }); };
+  const live = (i: number) => liveFrom !== null && i >= liveFrom;
 
-  // A question from the agent waits for an answer: it is shown docked above the message box, with answers to click.
-  const lastMessage = messages[messages.length - 1];
-  const pending = !busy && lastMessage?.role === "assistant" && lastMessage.options?.length ? lastMessage : null;
-
-  const newChat = () => { window.speechSynthesis?.cancel(); reset(); setDraft(""); window.scrollTo({ top: 0 }); };
+  const empty = messages.length === 0;
+  const note = <p className="text-center text-xs text-muted-foreground">{scope} · a screening tool, not investment advice</p>;
+  // The parts of the first page leave quickly when the conversation starts, which gives the message box room to travel.
+  const leave = { exit: { opacity: 0, y: -10, filter: "blur(4px)" }, transition: { duration: 0.18, ease: "easeIn" } } as const;
 
   return (
     <>
-    <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
-      <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-4 px-4 py-2.5">
-        <div className="min-w-0">
-          <h1 className="font-semibold tracking-tight">Airport Investment Intelligence</h1>
-          <p className="truncate text-xs text-muted-foreground">{scope}</p>
-        </div>
-        {messages.length > 0 && <Button type="button" variant="outline" size="sm" onClick={newChat}><Plus aria-hidden /> New chat</Button>}
-      </div>
-    </header>
-    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4">
-      <div className="flex-1 space-y-8 py-8" aria-live="polite">
-        {messages.length === 0 && (
-          <div className="space-y-6 pt-10">
-            <div className="space-y-2">
-              <h2 className="text-2xl font-semibold tracking-tight">Where would new terminal capacity pay off?</h2>
-              <p className="max-w-2xl text-muted-foreground">Ask about any US commercial airport. Rankings and figures are computed by code from public BTS data; the AI chooses the analysis and explains it.</p>
-            </div>
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {EXAMPLES.map((q) => (
-                <li key={q}><button type="button" onClick={() => submit(q)} className="h-full w-full rounded-lg border bg-card px-4 py-3 text-left text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">{q}</button></li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {messages.map((m, i) => m.role === "user"
-          ? <div key={i} ref={i === messages.length - 2 ? lastQuestion : undefined} className="flex scroll-mt-20 justify-end"><p className="max-w-[85%] rounded-2xl bg-primary px-4 py-2.5 text-[15px] whitespace-pre-wrap text-primary-foreground">{m.text}</p></div>
-          // The newest answer reserves most of a screen, so its question can sit at the top before the text arrives.
-          : <div key={i} className={i === messages.length - 1 ? "min-h-[calc(100dvh-16rem)]" : undefined}><Assistant message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} asking={pending === m} /></div>)}
-      </div>
-
-      <form className="sticky bottom-0 bg-background pt-2 pb-4" onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
-        {pending && (
-          <section aria-labelledby="pending-question" className="mb-2 rounded-2xl border bg-card p-4 shadow-sm">
-            <h2 id="pending-question" className="text-[15px] font-medium">{pending.text}</h2>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2" role="group" aria-label="Suggested answers">
-              {pending.options!.map((o) => (
-                <Button key={o} type="button" variant={/typical/i.test(o) ? "secondary" : "outline"} className="h-auto justify-start py-2 text-left whitespace-normal" onClick={() => submit(o)}>{o}</Button>
-              ))}
-            </div>
-          </section>
-        )}
-        <div className="flex items-end gap-2 rounded-2xl border bg-card p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring">
-          <label htmlFor="question" className="sr-only">Your question</label>
-          <textarea id="question" rows={1} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={4000}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }}
-            placeholder={pending ? "Or type your own figure" : "Ask about US airports"}
-            className="max-h-40 min-h-10 flex-1 resize-none [field-sizing:content] bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground" />
-          {canListen && (
-            <Button type="button" size="icon" variant={listening ? "default" : "ghost"} onClick={toggleMic} aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate your question"}>
-              <Mic aria-hidden />
-            </Button>
+      <header className="sticky top-0 z-10 border-b bg-background">
+        <div className="flex h-14 items-center justify-between gap-4 px-5 sm:px-8">
+          <h1 className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight">
+            <Mark className="h-5 w-auto" />
+            Airport Investment Intelligence
+          </h1>
+          {!empty && (
+            <button type="button" onClick={newChat} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[15px] text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground">
+              <Plus className="size-4" aria-hidden />New chat
+            </button>
           )}
-          {busy
-            ? <Button type="button" size="icon" variant="secondary" onClick={stop} aria-label="Stop the answer"><Square aria-hidden /></Button>
-            : <Button type="submit" size="icon" disabled={!draft.trim()} aria-label="Send"><ArrowUp aria-hidden /></Button>}
         </div>
-        <p className="mt-2 text-center text-xs text-muted-foreground">A screening tool, not investment advice. Open &ldquo;Assumptions, limits and sources&rdquo; under each table.</p>
-      </form>
-    </div>
+      </header>
+
+      <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col px-4">
+        {/* The first page: the mark, a title, the message box right under it, the ready-made questions below. */}
+        <AnimatePresence mode="popLayout" initial={false}>
+          {empty && (
+            <motion.div key="top" {...leave} className="flex flex-1 flex-col items-center justify-end pb-9 text-center">
+              <span className="mb-7 grid size-14 animate-rise-in place-items-center rounded-2xl bg-foreground text-background [--mark-ground:var(--foreground)]"><Mark className="h-7 w-auto" /></span>
+              <h2 className="animate-rise-in text-[1.75rem] font-semibold tracking-[-0.02em] text-balance [animation-delay:60ms] sm:text-[2.25rem]">What do you want to know?</h2>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {!empty && (
+        <div className="flex-1 space-y-8 py-8" aria-live="polite">
+          {messages.map((m, i) => m.role === "user"
+            ? (
+              <div key={i} ref={i === messages.length - 2 ? lastQuestion : undefined} className={cn("flex scroll-mt-20 justify-end", live(i) && "animate-rise-in")}>
+                <p className="max-w-[85%] rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-base whitespace-pre-wrap text-accent-foreground">{m.text}</p>
+              </div>
+            )
+            // The newest answer reserves most of a screen, so its question can sit at the top before the text arrives.
+            : <div key={i} className={i === messages.length - 1 ? "min-h-[calc(100dvh-16rem)]" : undefined}><Assistant message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} asking={pending === m} /></div>)}
+        </div>
+        )}
+
+        {/* While the agent's questions are open they replace the message box: every answer, a custom one included, is given inside the block. */}
+        {pending ? (
+          <div className="sticky bottom-0 bg-linear-to-t from-background from-80% to-transparent pt-6 pb-4">
+            <QuestionDock key={messages.length} questions={pending.questions!} onDone={submit} />
+          </div>
+        ) : (
+        // One message box for both states: under the title on the first page, it glides to the bottom when the conversation starts.
+        <motion.form layout="position" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, delay: 0.12, ease: [0.16, 1, 0.3, 1], layout: { type: "spring", duration: 0.55, bounce: 0.1 } }}
+          className={cn("mx-auto w-full max-w-3xl", !empty && "sticky bottom-0 bg-linear-to-t from-background from-80% to-transparent pt-6 pb-4")}
+          onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
+          <div className={cn("flex items-end gap-1.5 rounded-[22px] border bg-card p-2 shadow-float transition-[border-color,box-shadow] duration-200 focus-within:border-foreground/30 focus-within:ring-4 focus-within:ring-foreground/5", empty && "sm:p-2.5")}>
+            <label htmlFor="question" className="sr-only">Your question</label>
+            <textarea id="question" rows={1} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={4000}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }}
+              placeholder={empty ? "Ask about a US airport, a region or a comparison" : "Ask a follow-up"}
+              className={cn("max-h-40 flex-1 resize-none [field-sizing:content] bg-transparent px-3 py-2 outline-none placeholder:text-muted-foreground focus-visible:outline-none", empty ? "min-h-11 text-[17px] sm:py-2.5" : "min-h-10 text-[15px]")} />
+            {canListen && (
+              <Button type="button" size="icon" variant="ghost" onClick={toggleMic} aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate your question"}
+                className={cn("rounded-[10px] text-muted-foreground transition-transform active:scale-95", listening && "animate-pulse-ring bg-critical-surface text-critical hover:bg-critical-surface hover:text-critical")}>
+                <Mic aria-hidden />
+              </Button>
+            )}
+            {/* The send button is an Enter key: pale while there is nothing to send, ink once there is. */}
+            {busy
+              ? <Button type="button" size="icon" variant="secondary" onClick={stop} aria-label="Stop the answer" className="rounded-[10px] transition-transform active:scale-95"><Square aria-hidden /></Button>
+              : <Button type="submit" size="icon" disabled={!draft.trim()} aria-label="Send" className="rounded-[10px] transition-[background-color,color,transform] active:scale-95 disabled:border disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"><CornerDownLeft aria-hidden /></Button>}
+          </div>
+          {!empty && <div className="mt-2">{note}</div>}
+        </motion.form>
+        )}
+
+        <AnimatePresence mode="popLayout" initial={false}>
+          {empty && (
+            <motion.div key="bottom" {...leave} className="flex flex-[1.5] flex-col">
+              <ul className="mt-6 flex flex-col items-center gap-2.5">
+                {EXAMPLES.map((q, i) => (
+                  <li key={q} className="animate-rise-in" style={{ animationDelay: `${200 + i * 60}ms` }}>
+                    <button type="button" onClick={() => submit(q)}
+                      className="rounded-full border px-5 py-2.5 text-[15px] text-secondary-foreground transition-[border-color,background-color,color,transform] duration-150 hover:border-input hover:bg-muted hover:text-foreground active:scale-[0.98]">
+                      {q}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-auto pt-6 pb-4">{note}</div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </>
   );
 }

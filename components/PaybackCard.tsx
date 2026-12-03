@@ -1,10 +1,12 @@
 "use client";
+import { useReducedMotion } from "motion/react";
+import { HandCoins } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
-import { Badge } from "@/components/ui/badge";
 import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 import type { Tier, ToolResult } from "@/lib/scoring/types";
-import { Disclosure, int, num, Shell, Stat, TIER } from "./card-parts";
+import { Disclosure, int, num, Shell, Stat, TierChip } from "./card-parts";
 
 type Point = { year: number; gainedLow: number; gainedHigh: number; cumulativeLowUsd: number; cumulativeHighUsd: number };
 type Payback = {
@@ -23,7 +25,7 @@ function niceTicks(max: number): number[] {
   return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
 }
 // One series, one hue: slot 1 of the validated dataviz palette, checked against the white chart surface.
-const config = { band: { label: "Revenue earned back", color: "#257de0" } } satisfies ChartConfig;
+const config = { band: { label: "Revenue earned back", color: "var(--primary)" } } satisfies ChartConfig;
 
 const yearsLabel = ([best, worst]: [number | null, number | null], horizon: number) =>
   best === null ? `Not within ${horizon} years` : worst === null ? `${best} years at best` : best === worst ? `${best} years` : `${best} to ${worst} years`;
@@ -45,6 +47,7 @@ function Tip({ active, payload, capex }: { active?: boolean; payload?: { payload
 
 export function PaybackCard({ result, open }: { result: ToolResult; open: boolean }) {
   const d = result.data as Payback;
+  const animate = !useReducedMotion();
   const blocked = d.tier === "blocked";
   const rows: Row[] = d.series.map((p) => ({ year: p.year, band: [p.cumulativeLowUsd, p.cumulativeHighUsd], low: p.cumulativeLowUsd, high: p.cumulativeHighUsd, gainedLow: p.gainedLow, gainedHigh: p.gainedHigh }));
   const [best, worst] = d.paybackYears;
@@ -53,15 +56,21 @@ export function PaybackCard({ result, open }: { result: ToolResult; open: boolea
   const input = (label: string, value: string, key: string) => (
     <div className="flex items-baseline justify-between gap-3 border-b py-1.5 last:border-0">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="flex items-center gap-2 font-medium tabular-nums">{value}<Badge variant={d.assumed.includes(key) ? "outline" : "secondary"}>{d.assumed.includes(key) ? "typical value" : "your figure"}</Badge></dd>
+      <dd className="flex items-center gap-2 font-medium tabular-nums">
+        {value}
+        {/* Your own figures wear the accent; assumed ones stay quiet, so the eye finds what you decided. */}
+        <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", d.assumed.includes(key) ? "border text-muted-foreground" : "bg-accent text-primary")}>
+          {d.assumed.includes(key) ? "typical value" : "your figure"}
+        </span>
+      </dd>
     </div>
   );
 
   return (
-    <Shell open={open} title={`${d.code}: would ${d.inputs.gatesAdded} new gate${d.inputs.gatesAdded === 1 ? "" : "s"} pay back?`} description={`Simple payback over ${d.horizonYears} years. Not a valuation.`} result={result}
+    <Shell icon={HandCoins} open={open} title={`${d.code}: would ${d.inputs.gatesAdded} new gate${d.inputs.gatesAdded === 1 ? "" : "s"} pay back?`} description={`Simple payback over ${d.horizonYears} years. Not a valuation.`} result={result}
       howToRead="The blue line is the revenue earned back since opening, year after year; the shaded band is the range between the low and high demand estimates. The grey line is what the project costs. The dots mark the year the cost is earned back.">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
-        <Badge variant={TIER[d.tier].variant}>{TIER[d.tier].label}</Badge>
+        <TierChip tier={d.tier} />
         <p className="min-w-0 flex-1 basis-64">{d.caveat}</p>
       </div>
 
@@ -78,9 +87,10 @@ export function PaybackCard({ result, open }: { result: ToolResult; open: boolea
             <XAxis dataKey="year" type="number" domain={[0, d.horizonYears]} ticks={[0, 10, 20, 30, 40].filter((t) => t <= d.horizonYears)} tickLine={false} axisLine={false} tickFormatter={(y: number) => (y === 0 ? "Opening" : `Year ${y}`)} />
             <YAxis tickLine={false} axisLine={false} width={52} domain={[0, top]} ticks={ticks} tickFormatter={usd} />
             <ChartTooltip cursor={{ stroke: "var(--border)" }} content={<Tip capex={d.capexUsd} />} />
-            <Area dataKey="band" type="monotone" stroke="none" fill="var(--color-band)" fillOpacity={0.12} isAnimationActive={false} />
-            <Line dataKey="low" type="monotone" stroke="var(--color-band)" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} />
-            <Line dataKey="high" type="monotone" stroke="var(--color-band)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
+            {/* The one authored moment of this card: the revenue line draws its way up to the cost line. */}
+            <Area dataKey="band" type="monotone" stroke="none" fill="var(--color-band)" fillOpacity={0.12} isAnimationActive={animate} animationDuration={900} animationEasing="ease-out" />
+            <Line dataKey="low" type="monotone" stroke="var(--color-band)" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={animate} animationDuration={900} animationEasing="ease-out" />
+            <Line dataKey="high" type="monotone" stroke="var(--color-band)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} isAnimationActive={animate} animationDuration={900} animationEasing="ease-out" />
             <ReferenceLine y={d.capexUsd} stroke="var(--foreground)" strokeOpacity={0.5} strokeWidth={1.5}
               label={{ value: `Project cost ${usd(d.capexUsd)}`, position: "insideTopLeft", fill: "var(--foreground)", fontSize: 12 }} />
             {[...new Set([best, worst])].filter((y): y is number => y !== null).map((y) => (

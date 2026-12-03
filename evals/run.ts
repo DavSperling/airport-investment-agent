@@ -71,7 +71,7 @@ async function main() {
         if (e.type === "text") text += e.delta;
         else if (e.type === "tool_call") { called.push(e.name); text = ""; } // same rule as the interface: only the final text is the answer
         else if (e.type === "tool_result") { results.push(e.result); seen.push(e.result); }
-        else if (e.type === "question") text = e.question; // the agent asked the user for a figure
+        else if (e.type === "question") text = e.questions.map((q) => q.question).join(" "); // the agent asked the user for figures
         else if (e.type === "error" || e.type === "tool_error") errors.push(e.message);
       });
       firstTurnCalled ??= [...called];

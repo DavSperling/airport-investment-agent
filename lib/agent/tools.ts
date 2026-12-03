@@ -253,10 +253,12 @@ const paybackTool = {
 /** Not a data tool: the agent uses it to ask the user for a figure only they know. The loop shows the question and stops. */
 export const ASK_USER = {
   name: "ask_user",
-  description: "Ask the user one short question when a figure only they know is missing, for example the cost per gate of their project. The interface shows the question with clickable answers. Call it alone, never together with another tool, then stop: the user's answer arrives as their next message. Always include an option that lets the user skip, such as 'Use typical values'.",
+  description: "Ask the user for figures only they know, for example the cost per gate of their project. Put every missing figure in one call, one entry per figure, in the order to ask them: the interface shows the questions one at a time and sends all the answers back together as the user's next message. Call it alone, never together with another tool, then stop. Do not add a skip option: the interface offers 'use typical values' itself.",
   schema: z.object({
-    question: z.string().min(5).max(300),
-    options: z.array(z.string().min(1).max(60)).min(2).max(5).describe("Short answers to click, phrased as the user would say them, for example '8 gates'"),
+    questions: z.array(z.object({
+      question: z.string().min(5).max(200),
+      options: z.array(z.string().min(1).max(60)).min(2).max(4).describe("Short answers to click, phrased as the user would say them, for example '8 gates'"),
+    })).min(1).max(4),
   }),
 };
 

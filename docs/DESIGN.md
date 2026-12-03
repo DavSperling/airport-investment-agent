@@ -86,7 +86,7 @@ The five data tools are shaped by capability, not by the four example questions,
 
 ## 6. Key trade-offs
 
-- **Preloaded files and one live API.** Route and flight data exist only as downloads, so they are aggregated ahead of time. The data is as old as the last ingest; the app header shows the period.
+- **Preloaded files and one live API.** Route and flight data exist only as downloads, so they are aggregated ahead of time. The data is as old as the last ingest; the note under the message box shows the period.
 - **Tiers before a score.** A weighted average would let strong demand hide a legal cap.
 - **Capability-shaped tools.** More tool calls per answer, in exchange for an agent that survives unplanned questions.
 - **A hand-written loop, no framework.** About 15 more lines than the SDK's beta tool runner, and every step of the AI's involvement is readable.

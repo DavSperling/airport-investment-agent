@@ -1,9 +1,9 @@
 "use client";
-// Pieces shared by every result card: formatting, the foldable shell, bars, stat tiles.
+// Pieces shared by every result card: formatting, the foldable shell, bars, stat tiles, status chips.
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
+import { Ban, ChevronDown, CircleCheck, CircleMinus, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 import type { Constraint, Tier, ToolResult } from "@/lib/scoring/types";
 
 export const int = (n: number | null | undefined) => (n == null ? "n/a" : Math.round(n).toLocaleString("en-US"));
@@ -18,9 +18,9 @@ export const Name = ({ children }: { children: string }) => <span className="cap
 export function Disclosure({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <Collapsible className="border-t pt-3">
-      <CollapsibleTrigger className="group flex w-full items-center justify-between text-sm font-medium text-muted-foreground hover:text-foreground">
+      <CollapsibleTrigger className="group flex w-full items-center justify-between rounded-sm text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
         {label}
-        <ChevronDown className="size-4 transition-transform group-data-[panel-open]:rotate-180" aria-hidden />
+        <ChevronDown className="size-4 transition-transform duration-200 group-data-[panel-open]:rotate-180" aria-hidden />
       </CollapsibleTrigger>
       <CollapsibleContent><div className="pt-3">{children}</div></CollapsibleContent>
     </Collapsible>
@@ -33,32 +33,33 @@ function Assumptions({ result }: { result: ToolResult }) {
       <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
         {result.assumptions.map((a) => <li key={a}>{a}</li>)}
       </ul>
-      <p className="mt-3 text-xs text-muted-foreground"><span className="font-medium">Data period:</span> {result.data_as_of}</p>
-      <p className="mt-1 text-xs text-muted-foreground"><span className="font-medium">Sources:</span> {result.sources.join("; ")}</p>
+      <p className="mt-3 text-xs text-muted-foreground"><span className="font-medium text-foreground">Data period:</span> {result.data_as_of}</p>
+      <p className="mt-1 text-xs text-muted-foreground"><span className="font-medium text-foreground">Sources:</span> {result.sources.join("; ")}</p>
     </Disclosure>
   );
 }
 
-export function Shell({ title, description, howToRead, result, open, children }: { title: string; description?: string; howToRead: string; result: ToolResult; open: boolean; children: React.ReactNode }) {
+export function Shell({ icon: Icon, title, description, howToRead, result, open, children }: {
+  icon: LucideIcon; title: string; description?: string; howToRead: string; result: ToolResult; open: boolean; children: React.ReactNode;
+}) {
   const [initiallyOpen] = useState(open); // a card keeps the state it was shown with once newer answers arrive
   return (
-    <Collapsible defaultOpen={initiallyOpen}>
-      <Card className="gap-0 py-0">
-        <CollapsibleTrigger className="group flex w-full items-center justify-between gap-4 rounded-xl px-5 py-3 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-          <span>
-            <span className="block text-sm font-semibold">{title}</span>
-            {description && <span className="block text-xs text-muted-foreground">{description}</span>}
-          </span>
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180" aria-hidden />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <CardContent className="space-y-4 border-t px-5 py-4">
-            <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">How to read this. </span>{howToRead}</p>
-            {children}
-            <Assumptions result={result} />
-          </CardContent>
-        </CollapsibleContent>
-      </Card>
+    <Collapsible defaultOpen={initiallyOpen} className="animate-rise-in rounded-2xl border bg-card shadow-card">
+      <CollapsibleTrigger className="group flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left transition-colors hover:bg-muted/60 sm:px-5">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-primary"><Icon className="size-[18px]" aria-hidden /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] font-semibold">{title}</span>
+          {description && <span className="block truncate text-xs text-muted-foreground">{description}</span>}
+        </span>
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[panel-open]:rotate-180" aria-hidden />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="space-y-4 border-t px-4 py-4 sm:px-5">
+          <p className="rounded-lg bg-muted px-3 py-2 text-sm text-secondary-foreground"><span className="font-semibold">How to read this. </span>{howToRead}</p>
+          {children}
+          <Assumptions result={result} />
+        </div>
+      </CollapsibleContent>
     </Collapsible>
   );
 }
@@ -68,20 +69,45 @@ export function useCap<T>(rows: T[], limit = 6): [T[], React.ReactNode] {
   const [all, setAll] = useState(false);
   if (rows.length <= limit) return [rows, null];
   return [all ? rows : rows.slice(0, limit), (
-    <button key="more" type="button" onClick={() => setAll((v) => !v)} className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground">
+    <button key="more" type="button" onClick={() => setAll((v) => !v)} className="rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline">
       {all ? "Show fewer" : `Show all ${rows.length}`}
     </button>
   )];
 }
 
-/** A 0-100 bar. `alert` colours it when a high value is bad news. */
+/** A 0-100 bar that fills in when it appears and slides when its value changes. `alert` colours it when a high value is bad news. */
 export function Bar({ value, alert = false, label }: { value: number; alert?: boolean; label: string }) {
   return (
-    <div className="h-2 w-full rounded-full bg-muted" role="img" aria-label={label}>
-      <div className={`h-2 rounded-full ${alert ? "bg-amber-500" : "bg-foreground/70"}`} style={{ width: `${Math.max(2, Math.min(100, value))}%` }} />
+    <div className="h-2 w-full overflow-hidden rounded-full bg-muted" role="img" aria-label={label}>
+      <div
+        className={cn("h-full origin-left animate-grow-x rounded-full transition-[width] duration-500 ease-(--ease-arrive)", alert ? "bg-warn-fill" : "bg-primary")}
+        style={{ width: `${Math.max(2, Math.min(100, value))}%` }}
+      />
     </div>
   );
 }
+
+type Tone = "good" | "warn" | "critical" | "neutral";
+const TONE: Record<Tone, string> = {
+  good: "bg-good-surface text-good", warn: "bg-warn-surface text-warn",
+  critical: "bg-critical-surface text-critical", neutral: "bg-muted text-secondary-foreground",
+};
+/** A status label: always an icon and words, with the colour as a third cue. */
+export function StatusChip({ tone, icon: Icon, children }: { tone: Tone; icon: LucideIcon; children: React.ReactNode }) {
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold", TONE[tone])}>
+      <Icon className="size-3.5" aria-hidden />{children}
+    </span>
+  );
+}
+
+const TIER: Record<Tier, { label: string; tone: Tone; icon: LucideIcon }> = {
+  candidate: { label: "Worth a closer look", tone: "good", icon: CircleCheck },
+  airfield_or_slots: { label: "Limited by runways or slots", tone: "warn", icon: TriangleAlert },
+  no_need: { label: "No clear need today", tone: "neutral", icon: CircleMinus },
+  blocked: { label: "Blocked by a legal cap", tone: "critical", icon: Ban },
+};
+export const TierChip = ({ tier }: { tier: Tier }) => <StatusChip tone={TIER[tier].tone} icon={TIER[tier].icon}>{TIER[tier].label}</StatusChip>;
 
 export function ConstraintList({ items }: { items: Constraint[] }) {
   if (!items.length) return <span className="text-muted-foreground">None recorded</span>;
@@ -90,7 +116,7 @@ export function ConstraintList({ items }: { items: Constraint[] }) {
       {items.map((c) => (
         <li key={c.type + c.note}>
           {c.note}{" "}
-          <a href={c.source} target="_blank" rel="noreferrer" className="underline underline-offset-2">source</a>
+          <a href={c.source} target="_blank" rel="noreferrer" className="font-medium text-primary underline">source</a>
         </li>
       ))}
     </ul>
@@ -99,16 +125,10 @@ export function ConstraintList({ items }: { items: Constraint[] }) {
 
 export function Stat({ label, value, note }: { label: string; value: string; note: string }) {
   return (
-    <div className="rounded-lg border p-3">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="text-2xl font-semibold tabular-nums">{value}</div>
-      <div className="text-xs text-muted-foreground">{note}</div>
+    <div className="rounded-xl border bg-background px-4 py-3">
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
+      <div className="mt-0.5 text-xs text-muted-foreground">{note}</div>
     </div>
   );
 }
-
-export const TIER: Record<Tier, { label: string; variant: "default" | "secondary" | "outline" | "destructive" }> = {
-  candidate: { label: "Worth a closer look", variant: "default" }, airfield_or_slots: { label: "Limited by runways or slots", variant: "secondary" },
-  no_need: { label: "No clear need today", variant: "outline" }, blocked: { label: "Blocked by a legal cap", variant: "destructive" },
-};
-

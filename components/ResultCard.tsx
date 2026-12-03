@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { TriangleAlert } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { motion } from "motion/react";
+import { CircleCheck, CircleMinus, Compass, List, OctagonAlert, Scale, TriangleAlert, Waypoints, type LucideIcon } from "lucide-react";
+import { AnimatedNumber } from "@/components/ui/animated-number";
 import { Slider } from "@/components/ui/slider";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AirportMetrics, Constraint, Tier, ToolResult, Weights } from "@/lib/scoring/types";
 import { useAccess } from "./AccessGate";
-import { Bar, ConstraintList, Disclosure, int, millions, Name, num, pct, perDay, Shell, signed, Stat, TIER, useCap } from "./card-parts";
+import { Bar, ConstraintList, Disclosure, int, millions, Name, num, pct, perDay, Shell, signed, Stat, StatusChip, TierChip, useCap } from "./card-parts";
 import { PaybackCard } from "./PaybackCard";
 
 // ---------- airport_list ----------
@@ -15,7 +16,7 @@ function AirportList({ result, open }: { result: ToolResult; open: boolean }) {
   const rows = result.data as ListRow[];
   const [shown, more] = useCap(rows);
   return (
-    <Shell open={open} title={`${rows.length} airport${rows.length === 1 ? "" : "s"}`} description="Largest first" result={result}
+    <Shell icon={List} open={open} title={`${rows.length} airport${rows.length === 1 ? "" : "s"}`} description="Largest first" result={result}
       howToRead="One line per airport. The bar shows how full its planes are on average: the longer, the less spare room for extra passengers.">
       <div className="overflow-x-auto">
         <Table>
@@ -45,9 +46,9 @@ type MetricsRow = AirportMetrics & {
   percentiles: Record<"taxiOutMin" | "depDelayedShare" | "nasDelayMinPerFlight" | "loadFactor" | "paxPerAcre", number | null>;
   enplanementsPerGate: number | null; departuresPerGateDay: number | null; passengersPerAcre: number | null; landAlert: boolean;
 };
-const CONGESTION: Record<MetricsRow["congestion"], { label: string; variant: "destructive" | "secondary" | "outline" }> = {
-  high: { label: "High congestion", variant: "destructive" }, moderate: { label: "Moderate congestion", variant: "secondary" },
-  low: { label: "Low congestion", variant: "outline" }, unknown: { label: "Not measurable", variant: "outline" },
+const CONGESTION: Record<MetricsRow["congestion"], { label: string; tone: "critical" | "warn" | "neutral"; icon: LucideIcon }> = {
+  high: { label: "High congestion", tone: "critical", icon: OctagonAlert }, moderate: { label: "Moderate congestion", tone: "warn", icon: TriangleAlert },
+  low: { label: "Low congestion", tone: "neutral", icon: CircleCheck }, unknown: { label: "Not measurable", tone: "neutral", icon: CircleMinus },
 };
 
 /** A value with a bar placing it among airports of the same size. */
@@ -81,13 +82,13 @@ function Metrics({ result, open }: { result: ToolResult; open: boolean }) {
     </TableRow></TableHeader>
   );
   return (
-    <Shell open={open} title={rows.length > 1 ? `${rows.map((r) => r.code).join(" vs ")}: congestion and limits` : `${rows[0].code}: congestion and limits`} result={result}
+    <Shell icon={Scale} open={open} title={rows.length > 1 ? `${rows.map((r) => r.code).join(" vs ")}: congestion and limits` : `${rows[0].code}: congestion and limits`} result={result}
       howToRead="Each bar places the airport among US airports of the same size. A long, orange bar means it is among the most delayed or the fullest. Congestion is high when two of the three delay measures are orange.">
       <div className="overflow-x-auto">
         <Table className="table-fixed" style={{ minWidth: `${11 + rows.length * 11}rem` }}>
           {head}
           <TableBody>
-            {line("Verdict", null, (r) => <Badge variant={CONGESTION[r.congestion].variant}>{CONGESTION[r.congestion].label}</Badge>)}
+            {line("Verdict", null, (r) => <StatusChip tone={CONGESTION[r.congestion].tone} icon={CONGESTION[r.congestion].icon}>{CONGESTION[r.congestion].label}</StatusChip>)}
             {line("Time from gate to take-off", "Average taxi-out", (r) => <Ranked value={r.taxiOutMin == null ? "n/a" : `${r.taxiOutMin.toFixed(1)} min`} percentile={r.percentiles.taxiOutMin} peers={peers(r)} />)}
             {line("Late departures", "15 minutes or more", (r) => <Ranked value={pct(r.depDelayedShare)} percentile={r.percentiles.depDelayedShare} peers={peers(r)} />)}
             {line("Delay caused by air traffic", "Minutes per flight", (r) => <Ranked value={r.nasDelayMinPerFlight == null ? "n/a" : `${r.nasDelayMinPerFlight.toFixed(1)} min`} percentile={r.percentiles.nasDelayMinPerFlight} peers={peers(r)} />)}
@@ -107,7 +108,7 @@ function Metrics({ result, open }: { result: ToolResult; open: boolean }) {
               {plain("Gates", (r) => (r.gates == null ? "not recorded" : int(r.gates)))}
               {plain("Passengers boarded per gate, per year", (r) => int(r.enplanementsPerGate))}
               {plain("Departures per gate, per day", (r) => (r.departuresPerGateDay == null ? "n/a" : r.departuresPerGateDay.toFixed(1)))}
-              {plain("Passengers per acre of land", (r) => <>{int(r.passengersPerAcre)}{r.landAlert && <Badge variant="secondary" className="ml-2">Tight site</Badge>}</>)}
+              {plain("Passengers per acre of land", (r) => <>{int(r.passengersPerAcre)}{r.landAlert && <span className="ml-2 inline-flex"><StatusChip tone="warn" icon={TriangleAlert}>Tight site</StatusChip></span>}</>)}
               {plain("Largest airline's share of departures", (r) => pct(r.topCarrierShare, 0))}
             </TableBody>
           </Table>
@@ -128,7 +129,7 @@ function RouteBreakdown({ result, open }: { result: ToolResult; open: boolean })
   const [shown, more] = useCap(d.groups);
   const by = d.group_by.replace("_", " ");
   return (
-    <Shell open={open} title={`${d.code}: where the flights go`} description={`${int(d.total_departures)} departures over 12 months, ${d.include_cargo ? "cargo flights included" : "passenger flights only"}`} result={result}
+    <Shell icon={Waypoints} open={open} title={`${d.code}: where the flights go`} description={`${int(d.total_departures)} departures over 12 months, ${d.include_cargo ? "cargo flights included" : "passenger flights only"}`} result={result}
       howToRead="The boxes give the share of this airport's departures that are long-haul or international, counted two ways: with cargo flights and without. The table below splits the same departures by group.">
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Long-haul, over 4,000 km" value={pct(d.long_haul_share.over_4000_km.passenger_only)} note={`passenger flights · ${pct(d.long_haul_share.over_4000_km.all_flights)} with cargo`} />
@@ -192,30 +193,31 @@ function RankingCard({ result, open }: { result: ToolResult; open: boolean }) {
   );
 
   return (
-    <Shell open={open} title="Where to look first" description={`${data.rows.length} airport${data.rows.length === 1 ? "" : "s"} screened`} result={result}
+    <Shell icon={Compass} open={open} title="Where to look first" description={`${data.rows.length} airport${data.rows.length === 1 ? "" : "s"} screened`} result={result}
       howToRead="The label says whether a new terminal could add passengers at all, and the sentence under it says why. The bar is a 0-100 score of how strong demand and crowding are. Only airports labelled “Worth a closer look” are real candidates, whatever the score.">
       <ol className="divide-y">
         {shown.map((r) => (
-          <li key={r.code} className="space-y-2 py-4 first:pt-0">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-              <div><span className="text-base font-semibold">{r.code}</span> <Name>{r.name}</Name></div>
-              <Badge variant={TIER[r.tier].variant}>{TIER[r.tier].label}</Badge>
+          // `layout` slides a row to its new place when the weights reorder the ranking.
+          <motion.li key={r.code} layout transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }} className="space-y-2 bg-card py-4 first:pt-0 last:pb-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+              <div className="min-w-0"><span className="text-base font-semibold tracking-tight">{r.code}</span> <Name>{r.name}</Name></div>
+              <TierChip tier={r.tier} />
             </div>
-            <p className="text-sm">{r.reason}</p>
+            <p className="max-w-[70ch] text-sm">{r.reason}</p>
             <div className="flex items-center gap-3">
-              <span className="w-12 text-xs text-muted-foreground">Score</span>
+              <span className="w-10 text-xs font-medium text-muted-foreground">Score</span>
               <Bar value={r.score} label={`Score ${r.score.toFixed(0)} out of 100`} />
-              <span className="w-14 text-right text-sm font-semibold tabular-nums">{r.score.toFixed(0)}<span className="font-normal text-muted-foreground">/100</span></span>
+              <span className="w-16 text-right text-sm tabular-nums"><AnimatedNumber value={Math.round(r.score)} className="text-base font-semibold" springOptions={{ bounce: 0, duration: 600 }} /><span className="text-muted-foreground">/100</span></span>
             </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span>
                 Demand turned away today: about {r.unmetDemand.flightsPerDay ? `${perDay(r.unmetDemand.flightsPerDay[0])} to ${perDay(r.unmetDemand.flightsPerDay[1])} flights a day, or ` : ""}
                 {millions(r.unmetDemand.passengers[0])} to {millions(r.unmetDemand.passengers[1])} passengers a year (rough estimate)
               </span>
-              {r.landAlert && <span className="flex items-center gap-1 text-amber-700"><TriangleAlert className="size-3" aria-hidden />Tight site: costlier to extend</span>}
+              {r.landAlert && <span className="flex items-center gap-1 font-medium text-warn"><TriangleAlert className="size-3" aria-hidden />Tight site: costlier to extend</span>}
               {r.missing.includes("paxPerGate") && <span>Gate count not on file</span>}
             </div>
-          </li>
+          </motion.li>
         ))}
       </ol>
       {more}
