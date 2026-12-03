@@ -24,7 +24,6 @@ browser ── POST /api/score ──> score_airports directly (weight sliders, 
 
 - `lib/scoring` holds every formula and is unit-tested.
 - `lib/agent/loop.ts` is a hand-written tool-use loop (about 50 lines) on the Anthropic SDK: ask Claude, validate each tool input with Zod, run it, send the results back, at most 8 rounds.
-- Tool results are streamed as structured data and rendered as tables: figures on screen come from code, never from the model's prose.
 
 ## 3. Data
 
@@ -88,8 +87,6 @@ The four tools are shaped by capability, not by the four example questions, so t
 - **Tiers before a score.** A weighted average would let strong demand hide a legal cap.
 - **Capability-shaped tools.** More tool calls per answer, in exchange for an agent that survives unplanned questions.
 - **A hand-written loop, no framework.** About 15 more lines than the SDK's beta tool runner, and every step of the AI's involvement is readable.
-- **Percentiles, not raw values.** Robust to outliers, but they hide absolute gaps.
-- **A hand-entered gates table.** No public dataset has gate counts; Wikipedia-only figures were left out.
 
 ## 7. Evaluation
 
@@ -99,7 +96,7 @@ The four tools are shaped by capability, not by the four example questions, so t
 ## 8. Assumptions and limits
 
 - The tier rules, top-quarter cut-offs and 80% load factor are conventions of this tool, not published standards. The runway rule was loosened to "moderate" congestion after San Francisco came out in the top quarter on taxi-out only.
-- The gate benchmarks come from a planning-guide example and are low for large hubs.
+- Gates are hand-entered for 8 airports (no public dataset has them); the gate benchmarks come from a planning-guide example and are low for large hubs.
 - Delay data covers domestic flights of US reporting carriers only; passenger figures are departing passengers.
 - Unmet demand is an order of magnitude, in passengers; the brief asks for flights.
 - Land area is the whole property, runways included.
