@@ -98,19 +98,14 @@ export function Chat() {
   const [listening, setListening] = useState(false);
   const [canListen, setCanListen] = useState(false);
   const recognition = useRef<Recognition | null>(null);
-  const bottom = useRef<HTMLDivElement>(null);
-  const follow = useRef(true); // follow the stream only while the reader is at the bottom of the page
+  const lastQuestion = useRef<HTMLDivElement>(null);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- feature detection needs the browser
   useEffect(() => setCanListen(Boolean(getRecognition())), []);
-  useEffect(() => {
-    const onScroll = () => { follow.current = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 120; };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-  useEffect(() => { if (follow.current) bottom.current?.scrollIntoView({ block: "end" }); }, [messages]);
+  // A new question is pinned to the top of the screen; the answer then grows below it and the page never moves on its own.
+  useEffect(() => { lastQuestion.current?.scrollIntoView({ block: "start", behavior: "smooth" }); }, [messages.length]);
 
-  const submit = (text: string) => { if (text.trim() && !busy) { window.speechSynthesis?.cancel(); follow.current = true; send(text); setDraft(""); } };
+  const submit = (text: string) => { if (text.trim() && !busy) { window.speechSynthesis?.cancel(); send(text); setDraft(""); } };
   const toggleMic = () => {
     if (listening) { recognition.current?.stop(); return; }
     const R = getRecognition();
@@ -139,9 +134,9 @@ export function Chat() {
           </div>
         )}
         {messages.map((m, i) => m.role === "user"
-          ? <div key={i} className="flex justify-end"><p className="max-w-[85%] rounded-2xl bg-primary px-4 py-2.5 text-[15px] whitespace-pre-wrap text-primary-foreground">{m.text}</p></div>
-          : <Assistant key={i} message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} />)}
-        <div ref={bottom} />
+          ? <div key={i} ref={i === messages.length - 2 ? lastQuestion : undefined} className="flex scroll-mt-4 justify-end"><p className="max-w-[85%] rounded-2xl bg-primary px-4 py-2.5 text-[15px] whitespace-pre-wrap text-primary-foreground">{m.text}</p></div>
+          // The newest answer reserves most of a screen, so its question can sit at the top before the text arrives.
+          : <div key={i} className={i === messages.length - 1 ? "min-h-[calc(100dvh-14rem)]" : undefined}><Assistant message={m} streaming={busy && i === messages.length - 1} last={i === messages.length - 1} /></div>)}
       </div>
 
       <form className="sticky bottom-0 bg-background pt-2 pb-4" onSubmit={(e) => { e.preventDefault(); submit(draft); }}>

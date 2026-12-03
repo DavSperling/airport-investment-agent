@@ -34,8 +34,9 @@ function Assumptions({ result }: { result: ToolResult }) {
 }
 
 function Shell({ title, description, result, open, children }: { title: string; description?: string; result: ToolResult; open: boolean; children: React.ReactNode }) {
+  const [initiallyOpen] = useState(open); // a card keeps the state it was shown with once newer answers arrive
   return (
-    <Collapsible defaultOpen={open}>
+    <Collapsible defaultOpen={initiallyOpen}>
       <Card className="gap-0 py-0">
         <CollapsibleTrigger className="group flex w-full items-center justify-between gap-4 rounded-xl px-5 py-3 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
           <span>
